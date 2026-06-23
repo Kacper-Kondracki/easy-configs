@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+.ruff_cache/
+.pyright/
+dist/
+build/
+*.egg-info/
+
+# Local bundle outputs if someone chooses an in-repo output directory.
+managed-files.toml
+files/
+bundles/
+*.tar.gz
+*.tgz
+*.tar.zst
+*.tzst

@@ -1,0 +1,46 @@
+[project]
+name = "easy-configs"
+version = "0.1.0"
+description = "Safe local config tracking, pulling, installing, and bundling helpers."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+easy-configs = "easy_config_manager.cli:main"
+easy-configs-bundle = "easy_config_manager.cli:bundle_main"
+
+[project.optional-dependencies]
+format = ["tombi>=1.1.5"]
+
+[dependency-groups]
+dev = [
+  "pyright>=1.1.410",
+  "ruff>=0.15.18",
+  "tombi>=1.1.5",
+]
+
+[build-system]
+requires = ["uv_build>=0.9.11,<0.12.0"]
+build-backend = "uv_build"
+
+[tool.pyright]
+pythonVersion = "3.11"
+typeCheckingMode = "strict"
+include = ["src", "tests", "scripts"]
+venvPath = "."
+venv = ".venv"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+extend-exclude = ["files"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.uv]
+package = true
+
+[tool.uv.build-backend]
+module-name = "easy_config_manager"
