@@ -87,6 +87,7 @@ Create a workspace-local module definition.  Related subcommands are
 .BR list ,
 .BR show ,
 .BR suggest ,
+.BR check ,
 and
 .BR optimize .
 .TP
@@ -151,13 +152,16 @@ Create a starter module with:
 easy-configs modules list
 easy-configs modules show fish
 easy-configs modules suggest
+easy-configs modules check
 easy-configs modules optimize
 easy-configs modules new demo \-\-file user/.config/demo/config.toml
 .fi
 .PP
 .B modules suggest
-reports explicit manifest paths that an available module could cover and prints
-a ready
+and its
+.B modules check
+alias report explicit manifest paths that an available module could cover and
+print a ready
 .B [[modules]]
 snippet.
 .PP

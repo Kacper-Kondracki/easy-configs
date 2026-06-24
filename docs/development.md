@@ -53,7 +53,7 @@ helper calls, relative workspace lookup, and `./install-configs.sh --dry-run`.
 - `manifest_validate.py`: schema-backed manifest validation
 - `schemas.py`: packaged JSON Schema definitions
 - `permissions.py`: generated permission observations
-- `modules.py`: declarative module loading, expansion, and coverage suggestions
+- `modules.py`: declarative module loading, expansion, and coverage suggestions/checks
 - `module_definitions/`: packaged TOML module definitions
 - `scan.py`: repo-vs-system comparison and pull writes
 - `install.py`: system installation planning and writes

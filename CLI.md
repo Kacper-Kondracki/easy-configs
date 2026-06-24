@@ -37,6 +37,7 @@ easy-configs permissions
 easy-configs modules list
 easy-configs modules show KIND
 easy-configs modules suggest
+easy-configs modules check
 easy-configs modules optimize
 easy-configs modules new KIND --file PATH
 easy-configs man print easy-configs
@@ -113,12 +114,13 @@ Workspace modules live under `modules/*.toml`. Create a starter definition with:
 easy-configs modules list
 easy-configs modules show fish
 easy-configs modules suggest
+easy-configs modules check
 easy-configs modules optimize
 easy-configs modules new demo --file user/.config/demo/config.toml
 ```
 
-`modules suggest` reports explicit manifest paths that an available module could
-cover and prints a ready `[[modules]]` snippet.
+`modules suggest` and its `modules check` alias report explicit manifest paths
+that an available module could cover and print a ready `[[modules]]` snippet.
 `modules optimize` removes explicit manifest entries already covered by
 declared modules.
 

@@ -48,6 +48,7 @@ The main command set is:
 - `modules list`
 - `modules show`
 - `modules suggest`
+- `modules check`
 - `modules optimize`
 - `man`
 
@@ -80,8 +81,9 @@ Current semantics:
 - older unscoped `[[files]]` and `[[directories]]` forms still parse.
 - modules are loaded from packaged or workspace TOML definitions and expand into
   normal entries.
-- `modules suggest` compares explicit manifest declarations with available
-  module definitions and prints replaceable coverage candidates.
+- `modules suggest` and its `modules check` alias compare explicit manifest
+  declarations with available module definitions and print replaceable coverage
+  candidates.
 - `modules optimize` removes explicit manifest declarations already covered by
   declared modules and rewrites the canonical manifest.
 
@@ -123,7 +125,7 @@ development dependency group.
 - `manifest.py`: manifest parsing, generation, and conservative compaction
 - `manifest_actions.py`: manifest refresh/add/regenerate/optimize helpers
 - `manifest_validate.py`: schema and semantic validation
-- `modules.py`: packaged and workspace module definition loading plus coverage suggestions
+- `modules.py`: packaged and workspace module definition loading plus coverage suggestions/checks
 - `schemas.py`: JSON Schema generation and validation
 - `inventory.py`: manifest or Git-tracked inventory loading
 - `scan.py`: repo-vs-system status and pull writes

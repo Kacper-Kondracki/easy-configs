@@ -150,6 +150,7 @@ easy-configs permissions
 easy-configs modules list
 easy-configs modules show vscode
 easy-configs modules suggest
+easy-configs modules check
 easy-configs modules optimize
 ```
 
@@ -187,12 +188,13 @@ Inspect available modules:
 easy-configs modules list
 easy-configs modules show vscode
 easy-configs modules suggest
+easy-configs modules check
 easy-configs modules optimize
 ```
 
-`modules suggest` prints module entries that could replace explicit file or
-directory declarations. `modules optimize` rewrites the manifest by removing
-explicit entries already covered by declared modules.
+`modules suggest` and its `modules check` alias print module entries that could
+replace explicit file or directory declarations. `modules optimize` rewrites
+the manifest by removing explicit entries already covered by declared modules.
 
 Create a starter module:
 
