@@ -190,8 +190,19 @@ def manifest_optimize_modules_text(
             directory,
             expansion.directories,
             expansion.files,
+            repo=repo,
         )
     ]
+    for directory in optimized_directories:
+        if module_expansion_overlaps_directory(
+            directory,
+            expansion.directories,
+            expansion.files,
+        ):
+            raise ValueError(
+                "cannot safely optimize directory "
+                f"{directory.managed_path.as_posix()}: active modules cover only part of it"
+            )
     validate_manifest_overlaps(manifest_path, optimized_files, optimized_directories)
     return generate_manifest_declarations_text(
         repo,
@@ -222,15 +233,75 @@ def module_expansion_covers_directory(
     directory: ManagedDirectoryDeclaration,
     module_directories: list[ManagedDirectoryDeclaration],
     module_files: list[ManagedFileDeclaration],
+    *,
+    repo: Path,
 ) -> bool:
     if any(
-        directory_paths_overlap(directory.managed_path, module_directory.managed_path)
+        module_directory_covers_directory(module_directory, directory)
         for module_directory in module_directories
     ):
         return True
-    return any(
+
+    stored_paths = stored_managed_paths_for_directory(repo, directory)
+    return bool(stored_paths) and all(
+        module_expansion_covers_path(path, module_directories, module_files)
+        for path in stored_paths
+    )
+
+
+def module_directory_covers_directory(
+    module_directory: ManagedDirectoryDeclaration,
+    directory: ManagedDirectoryDeclaration,
+) -> bool:
+    if not path_is_within(directory.managed_path, module_directory.managed_path):
+        return False
+    probe_path = directory.managed_path
+    if directory.managed_path != module_directory.managed_path:
+        probe_path = directory.managed_path / ".easy-configs-probe"
+    return manifest_directory_covers_path(module_directory, probe_path)
+
+
+def stored_managed_paths_for_directory(
+    repo: Path,
+    directory: ManagedDirectoryDeclaration,
+) -> list[Path]:
+    root = repo / directory.repo_path
+    if not root.is_dir():
+        return []
+
+    paths: list[Path] = []
+    for path in root.rglob("*"):
+        if not path.is_file():
+            continue
+        managed_path = directory.managed_path / path.relative_to(root)
+        if manifest_directory_covers_path(directory, managed_path):
+            paths.append(managed_path)
+    return paths
+
+
+def module_expansion_covers_path(
+    path: Path,
+    module_directories: list[ManagedDirectoryDeclaration],
+    module_files: list[ManagedFileDeclaration],
+) -> bool:
+    if any(module_file.managed_path == path for module_file in module_files):
+        return True
+    return any(manifest_directory_covers_path(directory, path) for directory in module_directories)
+
+
+def module_expansion_overlaps_directory(
+    directory: ManagedDirectoryDeclaration,
+    module_directories: list[ManagedDirectoryDeclaration],
+    module_files: list[ManagedFileDeclaration],
+) -> bool:
+    if any(
         manifest_directory_covers_path(directory, module_file.managed_path)
         for module_file in module_files
+    ):
+        return True
+    return any(
+        directory_paths_overlap(directory.managed_path, module_directory.managed_path)
+        for module_directory in module_directories
     )
 
 

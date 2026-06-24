@@ -256,7 +256,11 @@ def matching_declared_paths(
     matches: set[Path] = set()
     if directory:
         for declaration in directories:
-            if declaration.managed_path == path.path:
+            if declaration.managed_path == path.path or declaration_directory_covers_path(
+                declaration,
+                path.path,
+                directory=True,
+            ):
                 matches.add(declaration.managed_path)
         for declaration in files:
             if module_directory_covers_path(path, declaration.managed_path):
@@ -266,7 +270,30 @@ def matching_declared_paths(
     for declaration in files:
         if declaration.managed_path == path.path:
             matches.add(declaration.managed_path)
+    for declaration in directories:
+        if declaration_directory_covers_path(declaration, path.path, directory=False):
+            matches.add(declaration.managed_path)
     return matches
+
+
+def declaration_directory_covers_path(
+    declaration: ManagedDirectoryDeclaration,
+    path: Path,
+    *,
+    directory: bool,
+) -> bool:
+    if not path_is_within(path, declaration.managed_path):
+        return False
+    relative = path.relative_to(declaration.managed_path)
+    if directory and declaration.include:
+        return False
+    if declaration.include and not glob_matches(relative, declaration.include):
+        return False
+    if glob_matches(relative, declaration.ignore):
+        return False
+    if directory and relative.parts:
+        return not glob_matches(relative / ".easy-configs-probe", declaration.ignore)
+    return True
 
 
 def module_directory_covers_path(path: ModulePathDefinition, managed_path: Path) -> bool:

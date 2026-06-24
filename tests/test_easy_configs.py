@@ -996,6 +996,71 @@ files = [
         self.assertIn("user/.config/Code/User/settings.json", stdout.getvalue())
         self.assertIn("user/.config/Code/User/keybindings.json", stdout.getvalue())
 
+    def test_modules_suggest_reports_directory_covered_by_module_paths(self) -> None:
+        self.write_manifest(
+            """
+[user]
+directories = [
+  ".config/fish",
+]
+""".lstrip()
+        )
+
+        stdout = StringIO()
+        with redirect_stdout(stdout):
+            exit_code = cc.main(["--workspace", str(self.repo), "modules", "suggest"])
+
+        self.assertEqual(exit_code, 1)
+        self.assertIn("fish - Fish shell configuration.", stdout.getvalue())
+        self.assertIn("[modules]", stdout.getvalue())
+        self.assertIn(
+            "fish = { completions = true, conf-d = true, functions = true, "
+            "plugins = true, variables = true }",
+            stdout.getvalue(),
+        )
+        self.assertIn("user/.config/fish", stdout.getvalue())
+
+    def test_modules_suggest_reports_workspace_module_covered_by_directory(self) -> None:
+        module_path = self.repo / "modules/demo.toml"
+        module_path.parent.mkdir(parents=True, exist_ok=True)
+        module_path.write_text(
+            """
+version = 1
+kind = "demo"
+description = "Demo workspace module."
+
+[options]
+extra = { type = "boolean", default = false }
+
+[[files]]
+path = "user/.config/demo/config.toml"
+kind = "text"
+
+[[directories]]
+path = "user/.config/demo/extra"
+option = "extra"
+kind = "text"
+""".lstrip(),
+            encoding="utf-8",
+        )
+        self.write_manifest(
+            """
+[user]
+directories = [
+  ".config/demo",
+]
+""".lstrip()
+        )
+
+        stdout = StringIO()
+        with redirect_stdout(stdout):
+            exit_code = cc.main(["--workspace", str(self.repo), "modules", "suggest"])
+
+        self.assertEqual(exit_code, 1)
+        self.assertIn("demo - Demo workspace module.", stdout.getvalue())
+        self.assertIn("demo = { extra = true }", stdout.getvalue())
+        self.assertIn("user/.config/demo", stdout.getvalue())
+
     def test_modules_optimize_removes_entries_covered_by_declared_module(self) -> None:
         self.write_manifest(
             """
@@ -1108,6 +1173,43 @@ mpv = true
         self.assertIn("[modules]\nmpv = true", text)
         self.assertNotIn('".config/mpv"', text)
         self.assertIn("Module lock written:", stdout.getvalue())
+
+    def test_modules_optimize_rejects_partially_covered_directory(self) -> None:
+        self.write_manifest(
+            """
+[user]
+directories = [
+  ".config/mpv",
+]
+
+[modules]
+mpv = true
+""".lstrip()
+        )
+        self.write_repo_file("user/.config/mpv/mpv.conf", b"profile=gpu\n")
+        self.write_repo_file("user/.config/mpv/scripts/autoload.lua", b"-- script\n")
+
+        stderr = StringIO()
+        with redirect_stderr(stderr):
+            exit_code = cc.main(
+                [
+                    "--workspace",
+                    str(self.repo),
+                    "modules",
+                    "optimize",
+                    "--home",
+                    str(self.home),
+                    "--system-root",
+                    str(self.system_root),
+                    "--dry-run",
+                ]
+            )
+
+        self.assertEqual(exit_code, 2)
+        self.assertIn(
+            "cannot safely optimize directory user/.config/mpv",
+            stderr.getvalue(),
+        )
 
     def test_mpv_module_uses_single_subdirectory_switch(self) -> None:
         self.write_manifest(
