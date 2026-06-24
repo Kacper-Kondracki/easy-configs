@@ -8,9 +8,12 @@ from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 
+from easy_config_manager.compare import contents_equal
+from easy_config_manager.diff import line_count_change
 from easy_config_manager.io_safety import classify_bytes, human_size, read_regular_file
 from easy_config_manager.model import (
     PROBLEM_STATUSES,
+    CompareStrategy,
     FileKind,
     Limits,
     ScanResult,
@@ -18,6 +21,7 @@ from easy_config_manager.model import (
     Status,
     TrackedFile,
 )
+from easy_config_manager.output import Output
 from easy_config_manager.paths import mapped_system_path
 
 
@@ -29,6 +33,7 @@ def scan_tracked_files(
     system_root: Path,
     limits: Limits,
     dirty_paths: set[Path] | None = None,
+    compare_strategy: CompareStrategy = CompareStrategy.CONTENT,
 ) -> list[ScanResult]:
     results: list[ScanResult] = []
     dirty_paths = dirty_paths or set()
@@ -112,7 +117,7 @@ def scan_tracked_files(
             )
             continue
 
-        if snapshot.content == repo_content:
+        if contents_equal(repo_content, snapshot.content, compare_strategy):
             results.append(
                 ScanResult(
                     tracked=tracked,
@@ -129,10 +134,7 @@ def scan_tracked_files(
                 tracked=tracked,
                 source_path=source_path,
                 status=Status.CHANGED,
-                detail=(
-                    f"{human_size(len(repo_content))} repo -> "
-                    f"{human_size(snapshot.size)} system"
-                ),
+                detail=change_detail(repo_content, snapshot.content),
                 repo_size=len(repo_content),
                 source_size=snapshot.size,
                 content=snapshot.content,
@@ -140,6 +142,13 @@ def scan_tracked_files(
         )
 
     return results
+
+
+def change_detail(old: bytes, new: bytes) -> str:
+    line_detail = line_count_change(old, new)
+    if "binary" not in line_detail:
+        return line_detail
+    return f"{human_size(len(old))} repo -> {human_size(len(new))} system"
 
 
 def inspect_source(
@@ -250,13 +259,19 @@ def write_scan_result(repo: Path, result: ScanResult) -> ScanResult:
     )
 
 
-def print_scan_results(results: Sequence[ScanResult], *, verbose: bool) -> None:
+def print_scan_results(
+    results: Sequence[ScanResult],
+    *,
+    verbose: bool,
+    output: Output | None = None,
+) -> None:
+    output = output or Output()
     visible = [result for result in results if verbose or result.status is not Status.SAME]
     for result in visible:
         source = result.source_path if result.source_path is not None else "<unmapped>"
         detail = f" ({result.detail})" if result.detail else ""
         print(
-            f"{result.status.value.upper():>24} "
+            f"{output.status(result.status.value):>24} "
             f"{result.tracked.repo_path.as_posix()} <- {source}{detail}"
         )
 

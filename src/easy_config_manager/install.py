@@ -7,8 +7,11 @@ from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 
+from easy_config_manager.compare import contents_equal
+from easy_config_manager.diff import line_count_change
 from easy_config_manager.io_safety import classify_bytes, human_size, read_regular_file
 from easy_config_manager.model import (
+    CompareStrategy,
     FileKind,
     InstallResult,
     InstallStatus,
@@ -16,6 +19,7 @@ from easy_config_manager.model import (
     SourceSnapshot,
     TrackedFile,
 )
+from easy_config_manager.output import Output
 from easy_config_manager.paths import mapped_system_path
 
 
@@ -28,6 +32,7 @@ def plan_install(
     limits: Limits,
     overwrite: bool,
     create_parents: bool,
+    compare_strategy: CompareStrategy = CompareStrategy.CONTENT,
 ) -> list[InstallResult]:
     results: list[InstallResult] = []
 
@@ -103,7 +108,7 @@ def plan_install(
             )
             continue
 
-        if destination_content == source.content:
+        if contents_equal(destination_content, source.content, compare_strategy):
             results.append(
                 InstallResult(
                     tracked=tracked,
@@ -134,10 +139,7 @@ def plan_install(
                 tracked=tracked,
                 destination_path=destination,
                 status=InstallStatus.WOULD_UPDATE,
-                detail=(
-                    f"{human_size(len(destination_content))} live -> "
-                    f"{human_size(source.size)} repo"
-                ),
+                detail=install_change_detail(destination_content, source.content),
                 source_size=source.size,
                 destination_size=len(destination_content),
                 content=source.content,
@@ -157,9 +159,14 @@ def apply_install(results: Sequence[InstallResult], *, interactive: bool) -> lis
             applied.append(result.with_status(InstallStatus.WRITE_FAILED, "no validated content"))
             continue
 
-        if interactive and not prompt_yes_no(result):
-            applied.append(result.with_status(InstallStatus.SKIPPED, "declined interactively"))
-            continue
+        if interactive:
+            choice = prompt_install_choice(result)
+            if choice == "abort":
+                applied.append(result.with_status(InstallStatus.SKIPPED, "aborted interactively"))
+                break
+            if choice == "no":
+                applied.append(result.with_status(InstallStatus.SKIPPED, "declined interactively"))
+                continue
 
         applied.append(write_install_result(result))
 
@@ -266,21 +273,42 @@ def write_install_result(result: InstallResult) -> InstallResult:
     )
 
 
-def prompt_yes_no(result: InstallResult) -> bool:
-    prompt = f"Write {result.tracked.managed_path.as_posix()} to {result.destination_path}? [y/N] "
+def install_change_detail(old: bytes, new: bytes) -> str:
+    line_detail = line_count_change(old, new)
+    if "binary" not in line_detail:
+        return line_detail
+    return f"{human_size(len(old))} live -> {human_size(len(new))} repo"
+
+
+def prompt_install_choice(result: InstallResult) -> str:
+    prompt = (
+        f"Write {result.tracked.managed_path.as_posix()} to {result.destination_path}? "
+        "[y/N/a] "
+    )
     try:
         answer = input(prompt)
     except EOFError:
-        return False
-    return answer.strip().lower() in {"y", "yes"}
+        return "no"
+    normalized = answer.strip().lower()
+    if normalized in {"y", "yes"}:
+        return "yes"
+    if normalized in {"a", "abort"}:
+        return "abort"
+    return "no"
 
 
-def print_install_results(results: Sequence[InstallResult], *, verbose: bool) -> None:
+def print_install_results(
+    results: Sequence[InstallResult],
+    *,
+    verbose: bool,
+    output: Output | None = None,
+) -> None:
+    output = output or Output()
     visible = [result for result in results if verbose or result.status is not InstallStatus.SAME]
     for result in visible:
         detail = f" ({result.detail})" if result.detail else ""
         print(
-            f"{result.status.value.upper():>28} "
+            f"{output.status(result.status.value):>28} "
             f"{result.tracked.repo_path.as_posix()} -> {result.destination_path}{detail}"
         )
 

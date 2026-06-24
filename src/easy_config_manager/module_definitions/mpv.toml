@@ -1,0 +1,23 @@
+version = 1
+kind = "mpv"
+description = "mpv player configuration with one opt-in switch for extra subdirectories."
+
+[options]
+config = { type = "boolean", default = true }
+input = { type = "boolean", default = true }
+subdirectories = { type = "boolean", default = false }
+
+[[files]]
+path = "user/.config/mpv/mpv.conf"
+option = "config"
+kind = "text"
+
+[[files]]
+path = "user/.config/mpv/input.conf"
+option = "input"
+kind = "text"
+
+[[directories]]
+path = "user/.config/mpv"
+option = "subdirectories"
+ignore = ["mpv.conf", "input.conf"]

@@ -10,18 +10,31 @@ import tarfile
 import tempfile
 import time
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 
 from easy_config_manager.git import git_bytes, is_worktree_dirty
+from easy_config_manager.install_script import generate_install_script
 from easy_config_manager.io_safety import human_size, sha256_file
 from easy_config_manager.model import (
     DEFAULT_MAX_BUNDLE_ENTRY_BYTES,
     BundleEntry,
     GitBundleMode,
+    InstallResult,
+    InstallStatus,
     TarCompression,
     TrackedFile,
 )
+from easy_config_manager.paths import mapped_system_path
+
+
+@dataclass(frozen=True)
+class BundleDataEntry:
+    rel_path: Path
+    data: bytes
+    mode: int
 
 
 def create_tar_bundle(
@@ -32,6 +45,8 @@ def create_tar_bundle(
     archive_name: str | None,
     copy_to: Path | None,
     include_tools: bool,
+    home: Path | None = None,
+    system_root: Path | None = None,
     compression: TarCompression = TarCompression.GZIP,
     max_entry_bytes: int = DEFAULT_MAX_BUNDLE_ENTRY_BYTES,
 ) -> tuple[Path, Path | None, list[str]]:
@@ -43,6 +58,13 @@ def create_tar_bundle(
     )
     if problems:
         return output_dir, None, problems
+    generated_entries = generated_bundle_entries(
+        repo,
+        tracked_files,
+        include_tools=include_tools,
+        home=home,
+        system_root=system_root,
+    )
 
     output_dir.mkdir(parents=True, exist_ok=True)
     if archive_name is None:
@@ -56,15 +78,9 @@ def create_tar_bundle(
     manifest = {
         "created_at": datetime.now(UTC).isoformat(),
         "repo": repo.name,
-        "file_count": len(entries),
-        "files": [
-            {
-                "path": entry.rel_path.as_posix(),
-                "size": entry.size,
-                "sha256": entry.sha256,
-            }
-            for entry in entries
-        ],
+        "file_count": len(entries) + len(generated_entries),
+        "files": [bundle_entry_record(entry) for entry in entries]
+        + [bundle_data_entry_record(entry) for entry in generated_entries],
     }
 
     fd, temporary_name = tempfile.mkstemp(
@@ -80,6 +96,7 @@ def create_tar_bundle(
             bundle_root=bundle_root,
             manifest=manifest,
             entries=entries,
+            generated_entries=generated_entries,
             compression=compression,
         )
 
@@ -106,11 +123,18 @@ def write_tar_archive(
     bundle_root: str,
     manifest: Mapping[str, object],
     entries: Sequence[BundleEntry],
+    generated_entries: Sequence[BundleDataEntry],
     compression: TarCompression,
 ) -> None:
     if compression is TarCompression.GZIP:
         with tarfile.open(path, "w:gz") as archive:
-            add_tar_members(archive, bundle_root=bundle_root, manifest=manifest, entries=entries)
+            add_tar_members(
+                archive,
+                bundle_root=bundle_root,
+                manifest=manifest,
+                entries=entries,
+                generated_entries=generated_entries,
+            )
         return
 
     output = path.open("wb")
@@ -137,6 +161,7 @@ def write_tar_archive(
                     bundle_root=bundle_root,
                     manifest=manifest,
                     entries=entries,
+                    generated_entries=generated_entries,
                 )
             process.stdin = None
         except Exception:
@@ -158,6 +183,7 @@ def add_tar_members(
     bundle_root: str,
     manifest: Mapping[str, object],
     entries: Sequence[BundleEntry],
+    generated_entries: Sequence[BundleDataEntry],
 ) -> None:
     manifest_data = json.dumps(manifest, indent=2, sort_keys=True).encode("utf-8")
     manifest_info = tarfile.TarInfo(f"{bundle_root}/BUNDLE-MANIFEST.json")
@@ -165,6 +191,13 @@ def add_tar_members(
     manifest_info.mode = 0o644
     manifest_info.mtime = int(time.time())
     archive.addfile(manifest_info, io.BytesIO(manifest_data))
+
+    for entry in generated_entries:
+        info = tarfile.TarInfo(f"{bundle_root}/{entry.rel_path.as_posix()}")
+        info.size = len(entry.data)
+        info.mode = entry.mode
+        info.mtime = int(time.time())
+        archive.addfile(info, io.BytesIO(entry.data))
 
     for entry in entries:
         archive.add(
@@ -174,6 +207,22 @@ def add_tar_members(
         )
 
 
+def bundle_entry_record(entry: BundleEntry) -> dict[str, object]:
+    return {
+        "path": entry.rel_path.as_posix(),
+        "size": entry.size,
+        "sha256": entry.sha256,
+    }
+
+
+def bundle_data_entry_record(entry: BundleDataEntry) -> dict[str, object]:
+    return {
+        "path": entry.rel_path.as_posix(),
+        "size": len(entry.data),
+        "sha256": sha256(entry.data).hexdigest(),
+    }
+
+
 def tar_suffix(compression: TarCompression) -> str:
     if compression is TarCompression.ZSTD:
         return ".tar.zst"
@@ -181,6 +230,7 @@ def tar_suffix(compression: TarCompression) -> str:
 
 
 def normalize_tar_name(archive_name: str, compression: TarCompression) -> str:
+    archive_name = validate_output_filename(archive_name, "tar bundle name")
     suffix = tar_suffix(compression)
     if archive_name.endswith(suffix):
         return archive_name
@@ -192,6 +242,21 @@ def tar_bundle_root(archive_name: str) -> str:
         if archive_name.endswith(suffix):
             return archive_name.removesuffix(suffix)
     return archive_name
+
+
+def validate_output_filename(name: str, label: str) -> str:
+    path = Path(name)
+    if (
+        not name
+        or "\0" in name
+        or "/" in name
+        or "\\" in name
+        or path.is_absolute()
+        or len(path.parts) != 1
+        or path.parts[0] in {"", ".", ".."}
+    ):
+        raise ValueError(f"{label} must be a plain file name")
+    return name
 
 
 def create_git_bundle(
@@ -218,6 +283,7 @@ def create_git_bundle(
     if bundle_name is None:
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         bundle_name = f"{repo.name}-{stamp}.bundle"
+    bundle_name = validate_output_filename(bundle_name, "git bundle name")
     if not bundle_name.endswith(".bundle"):
         bundle_name = f"{bundle_name}.bundle"
 
@@ -304,6 +370,43 @@ def bundle_entries(
         )
 
     return entries, problems
+
+
+def generated_bundle_entries(
+    repo: Path,
+    tracked_files: Sequence[TrackedFile],
+    *,
+    include_tools: bool,
+    home: Path | None,
+    system_root: Path | None,
+) -> list[BundleDataEntry]:
+    if not include_tools or home is None or system_root is None:
+        return []
+
+    results = [
+        InstallResult(
+            tracked=tracked,
+            destination_path=mapped_system_path(tracked.managed_path, home, system_root),
+            status=InstallStatus.WOULD_UPDATE,
+        )
+        for tracked in tracked_files
+    ]
+    script = generate_install_script(
+        results,
+        repo=repo,
+        backup_dir=None,
+        create_parents=True,
+        include_backups=True,
+        portable_repo_root=True,
+        portable_backup_root=True,
+    )
+    return [
+        BundleDataEntry(
+            rel_path=Path("install-configs.sh"),
+            data=script.encode("utf-8"),
+            mode=0o755,
+        )
+    ]
 
 
 def iter_tool_paths(repo: Path) -> list[Path]:

@@ -1,0 +1,56 @@
+version = 1
+kind = "fish"
+description = "Fish shell configuration."
+
+[options]
+config = { type = "boolean", default = true }
+functions = { type = "boolean", default = false }
+conf_d = { type = "boolean", default = false }
+completions = { type = "boolean", default = false }
+variables = { type = "boolean", default = false }
+plugins = { type = "boolean", default = false }
+history = { type = "boolean", default = false }
+
+[[files]]
+path = "user/.config/fish/config.fish"
+option = "config"
+kind = "text"
+ignore_path = "config.fish"
+
+[[files]]
+path = "user/.config/fish/fish_variables"
+option = "variables"
+kind = "text"
+mode = "0600"
+ignore_path = "fish_variables"
+
+[[files]]
+path = "user/.config/fish/fish_plugins"
+option = "plugins"
+kind = "text"
+ignore_path = "fish_plugins"
+
+[[files]]
+path = "user/.local/share/fish/fish_history"
+option = "history"
+kind = "text"
+mode = "0600"
+ignore_path = "fish_history"
+
+[[directories]]
+path = "user/.config/fish/functions"
+option = "functions"
+kind = "text"
+ignore_path = "functions"
+
+[[directories]]
+path = "user/.config/fish/conf.d"
+option = "conf_d"
+kind = "text"
+ignore_path = "conf.d"
+
+[[directories]]
+path = "user/.config/fish/completions"
+option = "completions"
+kind = "text"
+ignore_path = "completions"

@@ -5,7 +5,14 @@ from enum import Enum
 from pathlib import Path
 
 DEFAULT_STORE_ROOT = Path("files")
+DEFAULT_CONFIG_PATH = Path("easy-configs.toml")
 DEFAULT_MANIFEST_PATH = Path("managed-files.toml")
+DEFAULT_PERMISSIONS_PATH = Path("managed-permissions.toml")
+DEFAULT_MODULE_LOCK_PATH = Path("managed-modules.lock.toml")
+DEFAULT_MODULE_DEFINITIONS_ROOT = Path("modules")
+DEFAULT_SCHEMA_ROOT = Path("schemas")
+DEFAULT_BUNDLE_OUTPUT_DIR = Path("bundles")
+DEFAULT_FILE_MODE = 0o644
 DEFAULT_MAX_TEXT_BYTES = 2 * 1024 * 1024
 DEFAULT_MAX_BINARY_BYTES = 5 * 1024 * 1024
 DEFAULT_MAX_BUNDLE_ENTRY_BYTES = 10 * 1024 * 1024
@@ -25,6 +32,23 @@ class GitBundleMode(Enum):
 class TarCompression(Enum):
     GZIP = "gzip"
     ZSTD = "zstd"
+
+
+class ColorMode(Enum):
+    AUTO = "auto"
+    ALWAYS = "always"
+    NEVER = "never"
+
+
+class CompareStrategy(Enum):
+    CONTENT = "content"
+    HASH = "hash"
+    FULL_BYTES = "full-bytes"
+
+
+class ManifestSeverity(Enum):
+    ERROR = "error"
+    WARNING = "warning"
 
 
 class Status(Enum):
@@ -166,6 +190,16 @@ class ManagedDirectoryDeclaration:
     managed_path: Path
     repo_path: Path
     kind: FileKind | None = None
+    include: tuple[str, ...] = ()
+    ignore: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class ManagedModuleDeclaration:
+    kind: str
+    name: str
+    props: dict[str, object]
+    ignore: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -177,6 +211,7 @@ class TrackedFile:
     expected_kind: FileKind | None
     install_mode: int | None = None
     declared: bool = False
+    origin: str | None = None
 
 
 @dataclass(frozen=True)
@@ -216,6 +251,7 @@ class InstallResult:
     destination_size: int | None = None
     content: bytes | None = None
     needs_parent_creation: bool = False
+    backup_path: Path | None = None
 
     @property
     def is_problem(self) -> bool:
@@ -243,6 +279,7 @@ class InstallResult:
                 expected_kind=FileKind.TEXT,
                 install_mode=None,
                 declared=False,
+                origin=None,
             ),
             destination_path=Path("<unknown>"),
             status=status,
@@ -256,3 +293,24 @@ class BundleEntry:
     source_path: Path
     size: int
     sha256: str
+
+
+@dataclass(frozen=True)
+class ManifestDiagnostic:
+    severity: ManifestSeverity
+    message: str
+    path: Path | None = None
+
+
+@dataclass(frozen=True)
+class BackupPlan:
+    destination_path: Path
+    backup_path: Path
+
+
+@dataclass(frozen=True)
+class BackupResult:
+    destination_path: Path
+    backup_path: Path
+    ok: bool
+    detail: str = ""

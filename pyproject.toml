@@ -4,11 +4,10 @@ version = "0.1.0"
 description = "Safe local config tracking, pulling, installing, and bundling helpers."
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = ["jsonschema>=4.23.0"]
 
 [project.scripts]
 easy-configs = "easy_config_manager.cli:main"
-easy-configs-bundle = "easy_config_manager.cli:bundle_main"
 
 [project.optional-dependencies]
 format = ["tombi>=1.1.5"]

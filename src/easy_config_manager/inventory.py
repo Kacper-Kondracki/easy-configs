@@ -7,9 +7,11 @@ from easy_config_manager.git import GitError, git_bytes
 from easy_config_manager.io_safety import classify_bytes
 from easy_config_manager.manifest import (
     load_manifest,
-    load_manifest_entries,
+    load_manifest_entries_with_modules,
     manifest_declarations_to_tracked,
     manifest_exists,
+    path_ignored_by_directory,
+    path_included_by_directory,
 )
 from easy_config_manager.model import ManagedDirectoryDeclaration, StoreLayout, TrackedFile
 from easy_config_manager.paths import mapped_system_path
@@ -25,12 +27,17 @@ def load_inventory_files(
     include_directory_sources: bool = False,
 ) -> list[TrackedFile]:
     if manifest_exists(repo, manifest_path):
-        declarations, directories = load_manifest_entries(repo, layout, manifest_path)
+        declarations, directories, _modules = load_manifest_entries_with_modules(
+            repo,
+            layout,
+            manifest_path,
+        )
         tracked = manifest_declarations_to_tracked(repo, declarations)
         tracked.extend(
             manifest_directories_to_tracked(
                 repo,
                 directories,
+                explicit_managed_paths={declaration.managed_path for declaration in declarations},
                 home=home,
                 system_root=system_root,
                 include_directory_sources=include_directory_sources,
@@ -92,11 +99,13 @@ def manifest_directories_to_tracked(
     repo: Path,
     declarations: list[ManagedDirectoryDeclaration],
     *,
+    explicit_managed_paths: set[Path] | None = None,
     home: Path | None,
     system_root: Path | None,
     include_directory_sources: bool,
 ) -> list[TrackedFile]:
     tracked: list[TrackedFile] = []
+    explicit_managed_paths = explicit_managed_paths or set()
     for declaration in declarations:
         rel_paths = set(iter_directory_leaf_paths(repo / declaration.repo_path))
         if include_directory_sources:
@@ -106,8 +115,14 @@ def manifest_directories_to_tracked(
             rel_paths.update(iter_directory_leaf_paths(source_dir))
 
         for rel_path in sorted(rel_paths):
+            if not path_included_by_directory(rel_path, declaration.include):
+                continue
+            if path_ignored_by_directory(rel_path, declaration.ignore):
+                continue
             repo_path = declaration.repo_path / rel_path
             managed_path = declaration.managed_path / rel_path
+            if managed_path in explicit_managed_paths:
+                continue
             local_repo_path = repo / repo_path
             expected_kind = declaration.kind
             git_mode = "100644"
@@ -135,6 +150,7 @@ def manifest_directories_to_tracked(
                     expected_kind=expected_kind,
                     install_mode=None,
                     declared=True,
+                    origin=None,
                 )
             )
 

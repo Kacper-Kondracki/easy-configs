@@ -1,375 +1,183 @@
-.TH EASY-CONFIGS 1 "2026-06-23" "easy-configs 0.1.0" "User Commands"
+.TH EASY-CONFIGS 1 "2026-06-24" "easy-configs 0.1.0" "User Commands"
 .SH NAME
 easy-configs \- safely track, compare, install, and bundle local config files
 .SH SYNOPSIS
 .B easy-configs
-[\fB\-\-repo\fR \fIREPO\fR]
-[\fB\-\-store-root\fR \fIDIR\fR]
-[\fB\-\-manifest\fR \fIFILE\fR]
+[\fB\-\-workspace\fR \fIPATH\fR]
 \fICOMMAND\fR [\fIOPTIONS\fR]
 .SH DESCRIPTION
 .B easy-configs
-manages a Git-backed config workspace.  The command can compare live system
-files with the workspace mirror, pull live changes into the mirror, install
-mirrored files back to the system, generate the declarative manifest, and create
-copyable bundles.
+manages a Git-backed config workspace.  It can show live status, pull live
+changes into the workspace mirror, install mirrored files back to the system,
+generate install scripts, refresh manifests and schemas, and create copyable
+bundles.
 .PP
-The CLI may be installed anywhere.  Commands operate on a workspace repository,
-which defaults to the current Git worktree or can be selected with
-.BR \-\-repo .
+Commands operate on the current Git worktree by default.  Use
+.BR \-\-workspace
+to run from another directory.  Everyday defaults live in
+.IR easy-configs.toml .
 .SH GLOBAL OPTIONS
 .TP
 .BR \-h ", " \-\-help
-Show help and exit.
+Show normal help and exit.
 .TP
-.BI \-\-repo " REPO"
-Workspace repository path.  Defaults to the current Git worktree.
+.B \-\-help-all
+Show advanced and developer/test overrides.
 .TP
-.BI \-\-store-root " DIR"
-Repository-relative directory containing
-.IR etc/ ,
-.IR usr/ ,
-and
-.IR user/ .
-The default is
-.IR files .
-.TP
-.BI \-\-manifest " FILE"
-Repository-relative declarative file map.  The default is
-.IR managed-files.toml .
+.BI \-\-workspace " PATH"
+Workspace repository path.
 .SH COMMANDS
 .TP
 .B init
-Create a config-tracking workspace and initialize it as a Git repository.
+Create a workspace, Git repository, default config, manifest, directories, and
+schemas.
 .TP
-.B check
-Compare managed workspace files with their live system paths.
+.B status
+Show live changes, missing files, unreadable files, kind mismatches, oversized
+files, unsafe paths, and dirty repo targets.
+.TP
+.B diff
+Show text diffs for changed managed files.
 .TP
 .B pull
-Preview or copy changed live system files into the workspace mirror.
+Copy safe live changes into the workspace.  Use
+.B \-\-dry-run
+to preview.
 .TP
 .B install
-Preview or install workspace files back onto the live system.
+Install workspace files onto the live system.  Use
+.B \-\-dry-run
+to preview.
 .TP
-.B manifest
-Generate a declarative
-.I managed-files.toml
-map from the current inventory.
-.TP
-.B man
-Print or install bundled manual pages.
+.B script
+Generate a portable install script from the workspace mirror.  Generated
+scripts accept
+.B \-\-dry-run
+or
+.B \-n
+when run and resolve user paths with
+.BR HOME .
 .TP
 .B bundle
-Create a tar or Git bundle suitable for copying to a network drive.
-.SH INIT COMMAND
-.SS Synopsis
-.B easy-configs init
-[\fIPATH\fR]
-.SS Arguments
+Create a zstd tar bundle.  An optional positional directory copies the bundle
+there.
 .TP
-.I PATH
-Workspace directory to initialize.  Defaults to the current directory, or to
-.B \-\-repo
-when that global option is provided.
-.SS Description
-Creates the workspace directory if needed, runs
-.BR git-init (1),
-creates
-.IR files/ ,
-.IR bundles/ ,
-.IR .gitignore ,
-and an initial
-.IR managed-files.toml .
-.SH CHECK COMMAND
-.SS Synopsis
-.B easy-configs check
-[\fB\-\-home\fR \fIDIR\fR]
-[\fB\-\-system-root\fR \fIDIR\fR]
-[\fB\-\-max-text-bytes\fR \fISIZE\fR]
-[\fB\-\-max-binary-bytes\fR \fISIZE\fR]
-[\fB\-\-verbose\fR]
-.SS Options
+.B git-bundle
+Create a Git history bundle.  An optional positional directory copies the
+bundle there.
 .TP
-.BI \-\-home " DIR"
-Home directory used for managed paths under
-.IR user/ .
-Defaults to the current user's home directory.
-.TP
-.BI \-\-system-root " DIR"
-System root used for managed paths under
-.I etc/
+.B manifest
+Refresh
+.I managed-files.toml
+and preserve existing declarations.  Subcommands are
+.BR add ,
+.BR fmt ,
+.BR regenerate ,
 and
-.IR usr/ .
-The default is
-.IR / .
+.BR check .
 .TP
-.BI \-\-max-text-bytes " SIZE"
-Refuse text files larger than this size.  The default is
-.IR 2MiB .
+.B schemas
+Regenerate workspace JSON Schemas.
 .TP
-.BI \-\-max-binary-bytes " SIZE"
-Refuse binary files larger than this size.  The default is
-.IR 5MiB .
+.B permissions
+Regenerate live permission observations.
 .TP
-.B \-\-verbose
-Also print unchanged files.
-.SH PULL COMMAND
-.SS Synopsis
-.B easy-configs pull
-[\fB\-\-home\fR \fIDIR\fR]
-[\fB\-\-system-root\fR \fIDIR\fR]
-[\fB\-\-max-text-bytes\fR \fISIZE\fR]
-[\fB\-\-max-binary-bytes\fR \fISIZE\fR]
-[\fB\-\-verbose\fR]
-[\fB\-\-apply\fR]
-[\fB\-\-allow-partial\fR]
-.SS Options
-.TP
-.B \-\-apply
-Actually copy changed files.  Without this option,
-.B pull
-is a dry run.
-.TP
-.B \-\-allow-partial
-With
-.BR \-\-apply ,
-update safe changed files even when unrelated paths are missing, unreadable, too
-large, or otherwise skipped.
-.TP
-.BI \-\-home " DIR"
-Home directory used for managed paths under
-.IR user/ .
-.TP
-.BI \-\-system-root " DIR"
-System root used for managed paths under
-.I etc/
+.B modules new
+Create a workspace-local module definition.  Related subcommands are
+.BR list ,
+.BR show ,
+.BR suggest ,
 and
-.IR usr/ .
+.BR optimize .
 .TP
-.BI \-\-max-text-bytes " SIZE"
-Refuse text files larger than this size.
-.TP
-.BI \-\-max-binary-bytes " SIZE"
-Refuse binary files larger than this size.
-.TP
-.B \-\-verbose
-Also print unchanged files.
-.SH INSTALL COMMAND
-.SS Synopsis
-.B easy-configs install
-[\fB\-\-home\fR \fIDIR\fR]
-[\fB\-\-system-root\fR \fIDIR\fR]
-[\fB\-\-max-text-bytes\fR \fISIZE\fR]
-[\fB\-\-max-binary-bytes\fR \fISIZE\fR]
-[\fB\-\-verbose\fR]
-[\fB\-\-apply\fR]
-[\fB\-\-overwrite\fR]
-[\fB\-\-create-parents\fR]
-[\fB\-\-interactive\fR]
-.SS Options
-.TP
-.B \-\-apply
-Actually write system files.  Without this option,
-.B install
-is a dry run.
-.TP
-.B \-\-overwrite
-Allow replacing an existing live file whose content differs.
-.TP
-.B \-\-create-parents
-Allow creating missing destination parent directories during
-.BR \-\-apply .
-.TP
-.B \-\-interactive
-Ask before each write when used with
-.BR \-\-apply .
-.TP
-.BI \-\-home " DIR"
-Home directory used for managed paths under
-.IR user/ .
-.TP
-.BI \-\-system-root " DIR"
-System root used for managed paths under
-.I etc/
-and
-.IR usr/ .
-.TP
-.BI \-\-max-text-bytes " SIZE"
-Refuse text files larger than this size.
-.TP
-.BI \-\-max-binary-bytes " SIZE"
-Refuse binary files larger than this size.
-.TP
-.B \-\-verbose
-Also print unchanged files.
-.SH MANIFEST COMMAND
-.SS Synopsis
-.B easy-configs manifest
-[\fB\-\-home\fR \fIDIR\fR]
-[\fB\-\-system-root\fR \fIDIR\fR]
-[\fB\-\-max-text-bytes\fR \fISIZE\fR]
-[\fB\-\-max-binary-bytes\fR \fISIZE\fR]
-[\fB\-\-verbose\fR]
-[\fB\-\-output\fR \fIFILE\fR]
-[\fB\-\-write\fR]
-[\fB\-\-mode-source\fR \fIrepo|system\fR]
-[\fB\-\-no-kind\fR]
-.SS Options
-.TP
-.BI \-\-output " FILE"
-Repository-relative manifest path to write with
-.BR \-\-write .
-The default is
-.IR managed-files.toml .
-.TP
-.B \-\-write
-Write the generated manifest.  Without this option, print to standard output.
-.TP
-.BI \-\-mode-source " repo|system"
-Use workspace file modes or live system modes in the generated manifest.  The
-default is
-.IR repo .
-.TP
-.B \-\-no-kind
-Omit all
-.I kind
-fields.  Entries without
-.I kind
-are treated as text.
-.TP
-.BI \-\-home " DIR"
-Home directory used for managed paths under
-.IR user/ .
-.TP
-.BI \-\-system-root " DIR"
-System root used for managed paths under
-.I etc/
-and
-.IR usr/ .
-.TP
-.BI \-\-max-text-bytes " SIZE"
-Refuse text files larger than this size.
-.TP
-.BI \-\-max-binary-bytes " SIZE"
-Refuse binary files larger than this size.
-.TP
-.B \-\-verbose
-Also print unchanged files.
-.SH MAN COMMAND
-.SS Synopsis
-.B easy-configs man
-[\fB\-\-install\fR [\fIDIR\fR]]
-[\fB\-\-print\fR \fIPAGE\fR]
-.SS Options
-.TP
-.BI \-\-install " DIR"
-Install bundled manual pages into
-.IR DIR .
-When
-.I DIR
-is omitted, install into
-.IR ~/.local/share/man/man1 .
-.TP
-.BI \-\-print " PAGE"
-Print one bundled manual page to standard output.  Valid pages are
-.I easy-configs
-and
-.IR easy-configs-bundle .
-.SH BUNDLE COMMAND
-.SS Synopsis
-.B easy-configs bundle
-[\fB\-\-format\fR \fItar|git\fR]
-[\fB\-\-output-dir\fR \fIDIR\fR]
-[\fB\-\-compression\fR \fIgzip|zstd\fR]
-[\fB\-\-copy-to\fR \fIDIR\fR]
-[\fB\-\-name\fR \fINAME\fR]
-[\fB\-\-max-entry-bytes\fR \fISIZE\fR]
-[\fB\-\-no-include-tools\fR]
-[\fB\-\-git-ref\fR \fIREF\fR]
-[\fB\-\-allow-dirty\fR]
-.SS Options
-.TP
-.BI \-\-format " tar|git"
-Bundle format.  Tar includes the current file tree; Git stores committed
-history.  The default is
-.IR tar .
-.TP
-.BI \-\-output-dir " DIR"
-Where to write the archive.  Relative paths are workspace-relative.  The default
-is
-.IR bundles .
-.TP
-.BI \-\-compression " gzip|zstd"
-Compression for tar bundles.  The default is
-.IR gzip .
-.TP
-.BI \-\-copy-to " DIR"
-Optional directory, such as a mounted network drive, to copy the archive to.
-.TP
-.BI \-\-name " NAME"
-Archive file name.  A suitable suffix is appended when omitted.
-.TP
-.BI \-\-max-entry-bytes " SIZE"
-For tar bundles, refuse any single file larger than this size.  The default is
-.IR 10MiB .
-.TP
-.B \-\-no-include-tools
-For tar bundles, include only managed config files.
-.TP
-.BI \-\-git-ref " REF"
-For Git bundles, include this ref.  This option is repeatable.  Defaults to
-.BR \-\-all .
-.TP
-.B \-\-allow-dirty
-For Git bundles, allow bundling committed history even when the worktree is
-dirty.
-.SH MANIFEST FORMAT
-Managed files live under
-.IR files/ .
-The managed path
-.I files/etc/example.conf
-maps to
-.IR /etc/example.conf ,
-.I files/usr/local/bin/tool
-maps to
-.IR /usr/local/bin/tool ,
-and
-.I files/user/.config/app/config.toml
-maps to
-.IR $HOME/.config/app/config.toml .
+.B man
+Print or install this manual page.
+.SH CONFIG FILE
+The workspace config file is
+.IR easy-configs.toml .
+The default shape is:
 .PP
-In
-.IR managed-files.toml ,
-omitted
-.I mode
-means
-.IR 0644 ,
-and omitted
-.I kind
-means
-.IR text .
+.nf
+store_root = "files"
+manifest = "managed-files.toml"
+home = "~"
+system_root = "/"
+
+[limits]
+text = "2MiB"
+binary = "5MiB"
+bundle_entry = "10MiB"
+
+[bundle]
+output_dir = "bundles"
+compression = "zstd"
+include_tools = true
+.fi
+.SH MANIFEST FORMAT
+.I managed-files.toml
+declares managed files and semantic directory batches.  Scoped entries are
+preferred:
+.PP
+.nf
+[[root.files]]
+path = "etc/example.conf"
+
+[[user.files]]
+path = ".config/app/config.toml"
+mode = "0600"
+
+[[user.directories]]
+path = ".config/app/snippets"
+include = ["*.toml"]
+ignore = ["cache/*"]
+
+[[modules]]
+kind = "fish"
+.fi
+.PP
+Directory
+.I include
+patterns select matching relative leaf paths.  Directory
+.I ignore
+patterns exclude after includes.  Explicit file entries win over directory
+filters.
+.SH MODULES
+Packaged and workspace module definitions expand into normal file and directory
+entries.  Workspace modules live under
+.IR modules/*.toml .
+Create a starter module with:
+.PP
+.nf
+easy-configs modules list
+easy-configs modules show fish
+easy-configs modules suggest
+easy-configs modules optimize
+easy-configs modules new demo \-\-file user/.config/demo/config.toml
+.fi
+.PP
+.B modules suggest
+reports explicit manifest paths that an available module could cover and prints
+a ready
+.B [[modules]]
+snippet.
+.PP
+.B modules optimize
+removes explicit manifest entries already covered by declared modules.
+.PP
+Run
+.B easy-configs schemas
+after adding workspace modules so the main manifest schema includes strict
+autocomplete for known module kinds and options.
 .SH EXIT STATUS
 .TP
 .B 0
 No changes or operation completed cleanly.
 .TP
 .B 1
-Changes were found, but no write was requested.
+Differences were found by a read-only command, or a dry run has changes.
 .TP
 .B 2
-Safety problem, read or write problem, invalid input, or blocked operation.
-.SH FILES
-.TP
-.I managed-files.toml
-Declarative map of managed config paths.
-.TP
-.I files/
-Workspace mirror for managed config files.
-.TP
-.I bundles/
-Default workspace-local bundle output directory.
+Invalid input, safety problem, blocked operation, or read/write failure.
 .SH SEE ALSO
 .BR git (1),
-.BR git-bundle (1),
-.BR fish_update_completions (1),
-.BR easy-configs-bundle (1)
+.BR git-bundle (1)

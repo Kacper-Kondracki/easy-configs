@@ -1,0 +1,29 @@
+version = 1
+kind = "qbittorrent"
+description = "qBittorrent preferences with opt-in state-like files."
+
+[options]
+config = { type = "boolean", default = true }
+categories = { type = "boolean", default = false }
+rss = { type = "boolean", default = false }
+stats = { type = "boolean", default = false }
+
+[[files]]
+path = "user/.config/qBittorrent/qBittorrent.conf"
+option = "config"
+kind = "text"
+
+[[files]]
+path = "user/.config/qBittorrent/categories.json"
+option = "categories"
+kind = "text"
+
+[[files]]
+path = "user/.config/qBittorrent/qBittorrent-data.conf"
+option = "stats"
+kind = "text"
+
+[[directories]]
+path = "user/.config/qBittorrent/rss"
+option = "rss"
+kind = "text"

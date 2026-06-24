@@ -1,0 +1,17 @@
+version = 1
+kind = "vscode"
+description = "Visual Studio Code user settings and keybindings."
+
+[options]
+settings = { type = "boolean", default = true }
+keybindings = { type = "boolean", default = true }
+
+[[files]]
+path = "user/.config/Code/User/settings.json"
+option = "settings"
+kind = "text"
+
+[[files]]
+path = "user/.config/Code/User/keybindings.json"
+option = "keybindings"
+kind = "text"

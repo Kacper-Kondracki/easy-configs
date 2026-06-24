@@ -4,7 +4,7 @@ import shutil
 from importlib import resources
 from pathlib import Path
 
-MANPAGE_NAMES = ("easy-configs.1", "easy-configs-bundle.1")
+MANPAGE_NAMES = ("easy-configs.1",)
 
 
 def default_man_dir() -> Path:

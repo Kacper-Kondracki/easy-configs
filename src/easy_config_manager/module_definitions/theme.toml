@@ -1,0 +1,25 @@
+version = 1
+kind = "theme"
+description = "User theme assets such as color schemes, icons, and Plasma themes."
+
+[options]
+color_schemes = { type = "boolean", default = true }
+icons = { type = "boolean", default = true }
+plasma = { type = "boolean", default = true }
+
+[[directories]]
+path = "user/.local/share/color-schemes"
+option = "color_schemes"
+kind = "text"
+
+[[directories]]
+path = "user/.local/share/icons"
+option = "icons"
+
+[[directories]]
+path = "user/.local/share/plasma/desktoptheme"
+option = "plasma"
+
+[[directories]]
+path = "user/.local/share/plasma/look-and-feel"
+option = "plasma"
