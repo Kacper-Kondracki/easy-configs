@@ -273,11 +273,11 @@ class EasyConfigsTests(unittest.TestCase):
         )
 
         self.assertIn(
-            '[[root.files]]\npath = "etc/example.conf"',
+            '"etc/example.conf"',
             text,
         )
         self.assertIn(
-            '[[user.files]]\npath = ".local/bin/tool"\nmode = "0755"',
+            '{ path = ".local/bin/tool", mode = "0755" }',
             text,
         )
         self.assertLess(
@@ -339,7 +339,7 @@ class EasyConfigsTests(unittest.TestCase):
             include_kind=True,
         )
 
-        self.assertIn('[[user.directories]]\npath = ".config/app"', text)
+        self.assertIn('directories = [\n  ".config/app",', text)
         self.assertNotIn('path = ".config/app/a.conf"', text)
         self.assertNotIn('kind = "text"', text)
 
@@ -358,8 +358,8 @@ class EasyConfigsTests(unittest.TestCase):
             include_kind=True,
         )
 
-        self.assertIn('[[user.files]]\npath = ".config/app/a.conf"', text)
-        self.assertNotIn('[[user.directories]]\npath = ".config/app"', text)
+        self.assertIn('files = [\n  ".config/app/a.conf",', text)
+        self.assertNotIn('directories = [\n  ".config/app",', text)
 
     def test_manifest_generation_keeps_single_complete_file_as_file(self) -> None:
         self.write_repo_file("user/.config/app/config.toml", b"name = 'app'\n")
@@ -375,8 +375,8 @@ class EasyConfigsTests(unittest.TestCase):
             include_kind=True,
         )
 
-        self.assertIn('[[user.files]]\npath = ".config/app/config.toml"', text)
-        self.assertNotIn('[[user.directories]]\npath = ".config/app"', text)
+        self.assertIn('files = [\n  ".config/app/config.toml",', text)
+        self.assertNotIn('directories = [\n  ".config/app",', text)
 
     def test_manifest_generation_compacts_complete_conf_d_directory(self) -> None:
         self.write_repo_file("etc/example.conf.d/a.conf", b"a\n")
@@ -394,7 +394,7 @@ class EasyConfigsTests(unittest.TestCase):
             include_kind=True,
         )
 
-        self.assertIn('[[root.directories]]\npath = "etc/example.conf.d"', text)
+        self.assertIn('directories = [\n  "etc/example.conf.d",', text)
         self.assertNotIn('path = "etc/example.conf.d/a.conf"', text)
 
     def test_manifest_generation_compacts_single_file_dot_d_directories(self) -> None:
@@ -413,8 +413,8 @@ class EasyConfigsTests(unittest.TestCase):
             include_kind=True,
         )
 
-        self.assertIn('[[root.directories]]\npath = "etc/conf.d"', text)
-        self.assertIn('[[root.directories]]\npath = "etc/example.d"', text)
+        self.assertIn('"etc/conf.d"', text)
+        self.assertIn('"etc/example.d"', text)
         self.assertNotIn('path = "etc/conf.d/example.conf"', text)
         self.assertNotIn('path = "etc/example.d/only.conf"', text)
 
@@ -434,18 +434,18 @@ class EasyConfigsTests(unittest.TestCase):
         )
 
         self.assertIn(
-            '[[user.files]]\npath = ".config/app/secret.conf"\nmode = "0600"',
+            '{ path = ".config/app/secret.conf", mode = "0600" }',
             text,
         )
-        self.assertNotIn('[[user.directories]]\npath = ".config/app"', text)
+        self.assertNotIn('directories = [\n  ".config/app",', text)
 
     def test_manifest_pull_can_create_declared_missing_repo_file(self) -> None:
         self.write_manifest(
             """
-[[files]]
-path = "etc/new.conf"
-mode = "0600"
-kind = "text"
+[root]
+files = [
+  { path = "etc/new.conf", mode = "0600", kind = "text" },
+]
 """.lstrip()
         )
         self.write_system_file("etc/new.conf", b"system\n")
@@ -473,10 +473,10 @@ kind = "text"
         self.write_repo_file("user/.config/app/secret.conf", b"secret\n")
         self.write_manifest(
             """
-[[files]]
-path = "user/.config/app/secret.conf"
-mode = "0600"
-kind = "text"
+[user]
+files = [
+  { path = ".config/app/secret.conf", mode = "0600", kind = "text" },
+]
 """.lstrip()
         )
 
@@ -500,8 +500,10 @@ kind = "text"
         self.write_repo_file("etc/example.conf", b"repo\n")
         self.write_manifest(
             """
-[[root.files]]
-path = "etc/example.conf"
+[root]
+files = [
+  "etc/example.conf",
+]
 """.lstrip()
         )
 
@@ -513,9 +515,10 @@ path = "etc/example.conf"
     def test_directory_manifest_pull_discovers_new_user_file(self) -> None:
         self.write_manifest(
             """
-[[user.directories]]
-path = ".config/app"
-kind = "text"
+[user]
+directories = [
+  { path = ".config/app", kind = "text" },
+]
 """.lstrip()
         )
         self.write_repo_file("user/.config/app/existing.toml", b"repo\n")
@@ -550,9 +553,10 @@ kind = "text"
     def test_directory_manifest_install_uses_user_copy_modes(self) -> None:
         self.write_manifest(
             """
-[[user.directories]]
-path = ".config/app"
-kind = "text"
+[user]
+directories = [
+  { path = ".config/app", kind = "text" },
+]
 """.lstrip()
         )
         self.write_repo_file("user/.config/app/tool", b"#!/bin/sh\n")
@@ -577,15 +581,15 @@ kind = "text"
     def test_scoped_root_and_user_manifest_sections_are_supported(self) -> None:
         self.write_manifest(
             """
-[[root.files]]
-path = "etc/example.conf"
-mode = "0644"
-kind = "text"
+[root]
+files = [
+  { path = "etc/example.conf", mode = "0644", kind = "text" },
+]
 
-[[user.files]]
-path = ".config/app/config.toml"
-mode = "0600"
-kind = "text"
+[user]
+files = [
+  { path = ".config/app/config.toml", mode = "0600", kind = "text" },
+]
 """.lstrip()
         )
         self.write_repo_file("etc/example.conf", b"root\n")
@@ -600,9 +604,10 @@ kind = "text"
     def test_manifest_command_preserves_directory_batches(self) -> None:
         self.write_manifest(
             """
-[[user.directories]]
-path = ".config/app"
-kind = "text"
+[user]
+directories = [
+  { path = ".config/app", kind = "text" },
+]
 """.lstrip()
         )
         self.write_repo_file("user/.config/app/config.toml", b"user\n")
@@ -624,17 +629,42 @@ kind = "text"
 
         self.assertEqual(exit_code, 0)
         self.assertIn(
-            '[[user.directories]]\npath = ".config/app"',
+            'directories = [\n  ".config/app"',
             stdout.getvalue(),
         )
         self.assertNotIn('path = ".config/app/config.toml"', stdout.getvalue())
 
+    def test_manifest_command_does_not_rewrite_unchanged_manifest(self) -> None:
+        self.write_manifest(
+            """
+[root]
+files = [
+  "etc/example.conf",
+]
+""".lstrip()
+        )
+        self.write_repo_file("etc/example.conf", b"repo\n")
+        manifest_path = self.repo / "managed-files.toml"
+        with redirect_stdout(StringIO()):
+            cc.main(["--workspace", str(self.repo), "manifest"])
+        os.utime(manifest_path, (1_000_000_000, 1_000_000_000))
+        before = manifest_path.stat().st_mtime_ns
+
+        stdout = StringIO()
+        with redirect_stdout(stdout):
+            exit_code = cc.main(["--workspace", str(self.repo), "manifest"])
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(manifest_path.stat().st_mtime_ns, before)
+        self.assertIn("Manifest unchanged", stdout.getvalue())
+
     def test_manifest_add_does_not_append_files_covered_by_directory_batches(self) -> None:
         self.write_manifest(
             """
-[[user.directories]]
-path = ".config/app"
-kind = "text"
+[user]
+directories = [
+  { path = ".config/app", kind = "text" },
+]
 """.lstrip()
         )
         self.write_repo_file("user/.config/app/config.toml", b"user\n")
@@ -657,21 +687,23 @@ kind = "text"
             )
 
         self.assertEqual(exit_code, 0)
-        self.assertIn('[[user.directories]]\npath = ".config/app"', stdout.getvalue())
-        self.assertNotIn("\n[[user.files]]\n", stdout.getvalue())
+        self.assertIn('directories = [\n  ".config/app"', stdout.getvalue())
+        self.assertNotIn("\nfiles = [\n", stdout.getvalue())
         self.assertNotIn('path = ".config/app/config.toml"', stdout.getvalue())
 
     def test_manifest_fmt_sorts_entries_by_scope_and_path(self) -> None:
         self.write_manifest(
             """
-[[user.files]]
-path = ".config/app/z.toml"
+[user]
+files = [
+  ".config/app/z.toml",
+]
 
-[[root.files]]
-path = "etc/z.conf"
-
-[[root.files]]
-path = "etc/a.conf"
+[root]
+files = [
+  "etc/z.conf",
+  "etc/a.conf",
+]
 """.lstrip()
         )
         self.write_repo_file("user/.config/app/z.toml", b"z\n")
@@ -696,10 +728,10 @@ path = "etc/a.conf"
 
         text = stdout.getvalue()
         self.assertEqual(exit_code, 0)
-        self.assertLess(text.index('path = "etc/a.conf"'), text.index('path = "etc/z.conf"'))
+        self.assertLess(text.index('"etc/a.conf"'), text.index('"etc/z.conf"'))
         self.assertLess(
-            text.index('path = "etc/z.conf"'),
-            text.index('path = ".config/app/z.toml"'),
+            text.index('"etc/z.conf"'),
+            text.index('".config/app/z.toml"'),
         )
 
     def test_removed_legacy_check_command_is_not_registered(self) -> None:
@@ -720,8 +752,10 @@ path = "etc/a.conf"
     def test_check_manifest_reports_schema_warning_when_schema_missing(self) -> None:
         self.write_manifest(
             """
-[[root.files]]
-path = "etc/example.conf"
+[root]
+files = [
+  "etc/example.conf",
+]
 """.lstrip()
         )
         self.write_repo_file("etc/example.conf", b"repo\n")
@@ -736,9 +770,10 @@ path = "etc/example.conf"
     def test_check_manifest_does_not_warn_for_explicit_default_mode(self) -> None:
         self.write_manifest(
             """
-[[root.files]]
-path = "etc/example.conf"
-mode = "0644"
+[root]
+files = [
+  { path = "etc/example.conf", mode = "0644" },
+]
 """.lstrip()
         )
         self.write_repo_file("etc/example.conf", b"repo\n")
@@ -756,8 +791,10 @@ mode = "0644"
     def test_check_manifest_errors_when_declared_file_is_missing_from_repo(self) -> None:
         self.write_manifest(
             """
-[[root.files]]
-path = "etc/missing.conf"
+[root]
+files = [
+  "etc/missing.conf",
+]
 """.lstrip()
         )
 
@@ -771,11 +808,13 @@ path = "etc/missing.conf"
     def test_check_manifest_errors_when_file_is_covered_by_directory(self) -> None:
         self.write_manifest(
             """
-[[root.files]]
-path = "etc/app.d/extra.conf"
-
-[[root.directories]]
-path = "etc/app.d"
+[root]
+files = [
+  "etc/app.d/extra.conf",
+]
+directories = [
+  "etc/app.d",
+]
 """.lstrip()
         )
         self.write_repo_file("etc/app.d/extra.conf", b"extra\n")
@@ -790,12 +829,13 @@ path = "etc/app.d"
     def test_directory_ignore_excludes_directory_expansion_but_explicit_wins(self) -> None:
         self.write_manifest(
             """
-[[user.files]]
-path = ".config/app/ignored.toml"
-
-[[user.directories]]
-path = ".config/app"
-ignore = ["ignored.toml"]
+[user]
+files = [
+  ".config/app/ignored.toml",
+]
+directories = [
+  { path = ".config/app", ignore = ["ignored.toml"] },
+]
 """.lstrip()
         )
         self.write_repo_file("user/.config/app/kept.toml", b"kept\n")
@@ -810,9 +850,10 @@ ignore = ["ignored.toml"]
     def test_directory_include_filters_directory_expansion(self) -> None:
         self.write_manifest(
             """
-[[user.directories]]
-path = ".config/app"
-include = ["*.toml"]
+[user]
+directories = [
+  { path = ".config/app", include = ["*.toml"] },
+]
 """.lstrip()
         )
         self.write_repo_file("user/.config/app/config.toml", b"text\n")
@@ -826,10 +867,10 @@ include = ["*.toml"]
     def test_directory_include_then_ignore_filters_directory_expansion(self) -> None:
         self.write_manifest(
             """
-[[user.directories]]
-path = ".config/app"
-include = ["*.toml"]
-ignore = ["secret.toml"]
+[user]
+directories = [
+  { path = ".config/app", include = ["*.toml"], ignore = ["secret.toml"] },
+]
 """.lstrip()
         )
         self.write_repo_file("user/.config/app/config.toml", b"text\n")
@@ -842,9 +883,10 @@ ignore = ["secret.toml"]
     def test_directory_include_rejects_unsafe_patterns(self) -> None:
         self.write_manifest(
             """
-[[user.directories]]
-path = ".config/app"
-include = ["../*.toml"]
+[user]
+directories = [
+  { path = ".config/app", include = ["../*.toml"] },
+]
 """.lstrip()
         )
 
@@ -854,8 +896,10 @@ include = ["../*.toml"]
     def test_directory_without_kind_infers_mixed_file_kinds(self) -> None:
         self.write_manifest(
             """
-[[user.directories]]
-path = ".config/app"
+[user]
+directories = [
+  ".config/app",
+]
 """.lstrip()
         )
         self.write_repo_file("user/.config/app/config.toml", b"text\n")
@@ -869,8 +913,8 @@ path = ".config/app"
     def test_fish_module_expands_minimal_config(self) -> None:
         self.write_manifest(
             """
-[[modules]]
-kind = "fish"
+[modules]
+fish = true
 """.lstrip()
         )
 
@@ -890,8 +934,8 @@ kind = "fish"
     def test_vscode_module_expands_settings_and_keybindings(self) -> None:
         self.write_manifest(
             """
-[[modules]]
-kind = "vscode"
+[modules]
+vscode = true
 """.lstrip()
         )
         self.write_repo_file("user/.config/Code/User/settings.json", b"{}\n")
@@ -931,11 +975,11 @@ kind = "vscode"
     def test_modules_suggest_reports_manifest_paths_covered_by_module(self) -> None:
         self.write_manifest(
             """
-[[user.files]]
-path = ".config/Code/User/settings.json"
-
-[[user.files]]
-path = ".config/Code/User/keybindings.json"
+[user]
+files = [
+  ".config/Code/User/settings.json",
+  ".config/Code/User/keybindings.json",
+]
 """.lstrip()
         )
         self.write_repo_file("user/.config/Code/User/settings.json", b"{}\n")
@@ -947,25 +991,23 @@ path = ".config/Code/User/keybindings.json"
 
         self.assertEqual(exit_code, 1)
         self.assertIn("vscode - Visual Studio Code user settings", stdout.getvalue())
-        self.assertIn("[[modules]]", stdout.getvalue())
-        self.assertIn('kind = "vscode"', stdout.getvalue())
+        self.assertIn("[modules]", stdout.getvalue())
+        self.assertIn("vscode = true", stdout.getvalue())
         self.assertIn("user/.config/Code/User/settings.json", stdout.getvalue())
         self.assertIn("user/.config/Code/User/keybindings.json", stdout.getvalue())
 
     def test_modules_optimize_removes_entries_covered_by_declared_module(self) -> None:
         self.write_manifest(
             """
-[[modules]]
-kind = "vscode"
+[modules]
+vscode = true
 
-[[user.files]]
-path = ".config/Code/User/settings.json"
-
-[[user.files]]
-path = ".config/Code/User/keybindings.json"
-
-[[user.files]]
-path = ".config/Code/User/snippets/extra.json"
+[user]
+files = [
+  ".config/Code/User/settings.json",
+  ".config/Code/User/keybindings.json",
+  ".config/Code/User/snippets/extra.json",
+]
 """.lstrip()
         )
         self.write_repo_file("user/.config/Code/User/settings.json", b"{}\n")
@@ -989,17 +1031,89 @@ path = ".config/Code/User/snippets/extra.json"
             )
 
         self.assertEqual(exit_code, 0)
-        self.assertIn('[[modules]]\nkind = "vscode"', stdout.getvalue())
-        self.assertNotIn('path = ".config/Code/User/settings.json"', stdout.getvalue())
-        self.assertNotIn('path = ".config/Code/User/keybindings.json"', stdout.getvalue())
-        self.assertIn('path = ".config/Code/User/snippets/extra.json"', stdout.getvalue())
+        self.assertIn("[modules]\nvscode = true", stdout.getvalue())
+        self.assertNotIn('".config/Code/User/settings.json"', stdout.getvalue())
+        self.assertNotIn('".config/Code/User/keybindings.json"', stdout.getvalue())
+        self.assertIn('".config/Code/User/snippets/extra.json"', stdout.getvalue())
+
+    def test_modules_optimize_repairs_file_covered_by_module_directory(self) -> None:
+        self.write_manifest(
+            """
+[modules]
+mpv = { subdirectories = true }
+
+[user]
+files = [
+  ".config/mpv/mpv.conf",
+]
+""".lstrip()
+        )
+        self.write_repo_file("user/.config/mpv/mpv.conf", b"profile=gpu\n")
+
+        stdout = StringIO()
+        with redirect_stdout(stdout):
+            exit_code = cc.main(
+                [
+                    "--workspace",
+                    str(self.repo),
+                    "modules",
+                    "optimize",
+                    "--home",
+                    str(self.home),
+                    "--system-root",
+                    str(self.system_root),
+                    "--dry-run",
+                ]
+            )
+
+        self.assertEqual(exit_code, 0)
+        self.assertIn("[modules]\nmpv = { subdirectories = true }", stdout.getvalue())
+        self.assertNotIn('".config/mpv/mpv.conf"', stdout.getvalue())
+
+    def test_modules_optimize_prefers_module_files_over_declared_directory(self) -> None:
+        self.write_manifest(
+            """
+[user]
+files = [
+  ".cargo/config.toml",
+]
+directories = [
+  ".config/mpv",
+]
+
+[modules]
+mpv = true
+""".lstrip()
+        )
+        self.write_repo_file("user/.cargo/config.toml", b"[net]\n")
+        self.write_repo_file("user/.config/mpv/mpv.conf", b"profile=gpu\n")
+
+        stdout = StringIO()
+        with redirect_stdout(stdout):
+            exit_code = cc.main(
+                [
+                    "--workspace",
+                    str(self.repo),
+                    "modules",
+                    "optimize",
+                    "--home",
+                    str(self.home),
+                    "--system-root",
+                    str(self.system_root),
+                ]
+            )
+
+        self.assertEqual(exit_code, 0)
+        text = (self.repo / "managed-files.toml").read_text(encoding="utf-8")
+        self.assertIn("[modules]\nmpv = true", text)
+        self.assertNotIn('".config/mpv"', text)
+        self.assertIn("Module lock written:", stdout.getvalue())
 
     def test_mpv_module_uses_single_subdirectory_switch(self) -> None:
         self.write_manifest(
             """
-[[modules]]
-kind = "mpv"
-subdirectories = true
+[modules]
+mpv = { subdirectories = true }
 """.lstrip()
         )
         self.write_repo_file("user/.config/mpv/scripts/autoload.lua", b"-- script\n")
@@ -1015,8 +1129,8 @@ subdirectories = true
     def test_mpv_module_skips_subdirectories_by_default(self) -> None:
         self.write_manifest(
             """
-[[modules]]
-kind = "mpv"
+[modules]
+mpv = true
 """.lstrip()
         )
         self.write_repo_file("user/.config/mpv/scripts/autoload.lua", b"-- script\n")
@@ -1053,8 +1167,8 @@ kind = "text"
         )
         self.write_manifest(
             """
-[[modules]]
-kind = "demo"
+[modules]
+demo = true
 """.lstrip()
         )
         self.write_repo_file("user/.config/demo/snippets/example.toml", b"name = 'demo'\n")
@@ -1090,9 +1204,8 @@ kind = "text"
         )
         self.write_manifest(
             """
-[[modules]]
-kind = "demo"
-snippets = false
+[modules]
+demo = { snippets = false }
 """.lstrip()
         )
         self.write_repo_file("user/.config/demo/snippets/example.toml", b"name = 'demo'\n")
@@ -1118,8 +1231,8 @@ include = ["*.toml"]
         )
         self.write_manifest(
             """
-[[modules]]
-kind = "demo"
+[modules]
+demo = true
 """.lstrip()
         )
         self.write_repo_file("user/.config/demo/snippets/example.toml", b"name = 'demo'\n")
@@ -1133,8 +1246,8 @@ kind = "demo"
     def test_manifest_refresh_write_updates_module_lock(self) -> None:
         self.write_manifest(
             """
-[[modules]]
-kind = "fish"
+[modules]
+fish = true
 """.lstrip()
         )
 
@@ -1153,6 +1266,22 @@ kind = "fish"
         self.assertTrue(lock.is_file())
         self.assertIn("user/.config/fish/config.fish", lock.read_text(encoding="utf-8"))
         self.assertIn("Module lock written", stdout.getvalue())
+
+        os.utime(lock, (1_000_000_000, 1_000_000_000))
+        before = lock.stat().st_mtime_ns
+        second_stdout = StringIO()
+        with redirect_stdout(second_stdout):
+            second_exit_code = cc.main(
+                [
+                    "--workspace",
+                    str(self.repo),
+                    "manifest",
+                ]
+            )
+
+        self.assertEqual(second_exit_code, 0)
+        self.assertEqual(lock.stat().st_mtime_ns, before)
+        self.assertIn("Module lock unchanged", second_stdout.getvalue())
 
     def test_schemas_include_strict_workspace_module_options(self) -> None:
         module_path = self.repo / "modules/demo.toml"
@@ -1180,7 +1309,7 @@ option = "snippets"
             encoding="utf-8"
         )
         self.assertEqual(exit_code, 0)
-        self.assertIn('"const": "demo"', schema_text)
+        self.assertIn('"demo"', schema_text)
         self.assertIn('"snippets"', schema_text)
         self.assertIn("Schema written", stdout.getvalue())
 
@@ -1212,8 +1341,8 @@ option = "snippets"
     def test_check_manifest_errors_when_module_lock_is_missing(self) -> None:
         self.write_manifest(
             """
-[[modules]]
-kind = "fish"
+[modules]
+fish = true
 """.lstrip()
         )
 
@@ -1228,8 +1357,10 @@ kind = "fish"
         self.write_repo_file("etc/example.conf", b"repo\n")
         self.write_manifest(
             """
-[[root.files]]
-path = "etc/example.conf"
+[root]
+files = [
+  "etc/example.conf",
+]
 """.lstrip()
         )
 
@@ -1246,6 +1377,208 @@ path = "etc/example.conf"
 
         self.assertEqual(exit_code, 0)
         self.assertIn("#:schema ./schemas/managed-permissions.schema.json", stdout.getvalue())
+
+    def test_permissions_records_directory_modes(self) -> None:
+        self.write_manifest(
+            """
+[user]
+directories = [
+  ".config/app",
+]
+""".lstrip()
+        )
+        live_dir = self.home / ".config/app"
+        live_dir.mkdir(parents=True)
+        live_dir.chmod(0o700)
+
+        stdout = StringIO()
+        with redirect_stdout(stdout):
+            exit_code = cc.main(
+                [
+                    "--workspace",
+                    str(self.repo),
+                    "permissions",
+                    "--home",
+                    str(self.home),
+                    "--system-root",
+                    str(self.system_root),
+                    "--dry-run",
+                ]
+            )
+
+        self.assertEqual(exit_code, 0)
+        self.assertIn("[user]", stdout.getvalue())
+        self.assertIn("directories = [", stdout.getvalue())
+        self.assertIn('{ path = ".config/app", mode = "0700" }', stdout.getvalue())
+
+    def test_permissions_command_does_not_rewrite_unchanged_lock(self) -> None:
+        self.write_repo_file("etc/example.conf", b"repo\n")
+        self.write_manifest(
+            """
+[root]
+files = [
+  "etc/example.conf",
+]
+""".lstrip()
+        )
+        self.write_system_file("etc/example.conf", b"repo\n")
+        permissions_path = self.repo / "managed-permissions.toml"
+        with redirect_stdout(StringIO()):
+            cc.main(
+                [
+                    "--workspace",
+                    str(self.repo),
+                    "permissions",
+                    "--home",
+                    str(self.home),
+                    "--system-root",
+                    str(self.system_root),
+                ]
+            )
+        os.utime(permissions_path, (1_000_000_000, 1_000_000_000))
+        before = permissions_path.stat().st_mtime_ns
+
+        stdout = StringIO()
+        with redirect_stdout(stdout):
+            exit_code = cc.main(
+                [
+                    "--workspace",
+                    str(self.repo),
+                    "permissions",
+                    "--home",
+                    str(self.home),
+                    "--system-root",
+                    str(self.system_root),
+                ]
+            )
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(permissions_path.stat().st_mtime_ns, before)
+        self.assertIn("Permissions unchanged", stdout.getvalue())
+
+    def test_install_uses_permission_lock_for_missing_directory(self) -> None:
+        self.write_manifest(
+            """
+[user]
+directories = [
+  ".config/app",
+]
+""".lstrip()
+        )
+        (self.repo / "managed-permissions.toml").write_text(
+            """
+version = 1
+source = "live"
+
+[user]
+directories = [
+  { path = ".config/app", mode = "0700" },
+]
+""".lstrip(),
+            encoding="utf-8",
+        )
+
+        with redirect_stdout(StringIO()):
+            exit_code = cc.main(
+                [
+                    "--workspace",
+                    str(self.repo),
+                    "install",
+                    "--home",
+                    str(self.home),
+                    "--system-root",
+                    str(self.system_root),
+                ]
+            )
+
+        destination = self.home / ".config/app"
+        self.assertEqual(exit_code, 0)
+        self.assertTrue(destination.is_dir())
+        self.assertEqual(stat.S_IMODE(destination.stat().st_mode), 0o700)
+
+    def test_install_preserves_existing_directory_mode_by_default(self) -> None:
+        self.write_manifest(
+            """
+[user]
+directories = [
+  ".config/app",
+]
+""".lstrip()
+        )
+        (self.repo / "managed-permissions.toml").write_text(
+            """
+version = 1
+source = "live"
+
+[user]
+directories = [
+  { path = ".config/app", mode = "0700" },
+]
+""".lstrip(),
+            encoding="utf-8",
+        )
+        destination = self.home / ".config/app"
+        destination.mkdir(parents=True)
+        destination.chmod(0o755)
+
+        with redirect_stdout(StringIO()):
+            exit_code = cc.main(
+                [
+                    "--workspace",
+                    str(self.repo),
+                    "install",
+                    "--home",
+                    str(self.home),
+                    "--system-root",
+                    str(self.system_root),
+                ]
+            )
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(stat.S_IMODE(destination.stat().st_mode), 0o755)
+
+    def test_install_locked_permission_mode_chmods_existing_directory(self) -> None:
+        self.write_manifest(
+            """
+[user]
+directories = [
+  ".config/app",
+]
+""".lstrip()
+        )
+        (self.repo / "managed-permissions.toml").write_text(
+            """
+version = 1
+source = "live"
+
+[user]
+directories = [
+  { path = ".config/app", mode = "0700" },
+]
+""".lstrip(),
+            encoding="utf-8",
+        )
+        destination = self.home / ".config/app"
+        destination.mkdir(parents=True)
+        destination.chmod(0o755)
+
+        with redirect_stdout(StringIO()):
+            exit_code = cc.main(
+                [
+                    "--workspace",
+                    str(self.repo),
+                    "install",
+                    "--home",
+                    str(self.home),
+                    "--system-root",
+                    str(self.system_root),
+                    "--permission-mode",
+                    "locked",
+                ]
+            )
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(stat.S_IMODE(destination.stat().st_mode), 0o700)
 
     def test_diff_command_prints_unified_diff_for_text_change(self) -> None:
         self.write_repo_file("etc/example.conf", b"old\n")
@@ -1340,11 +1673,12 @@ path = "etc/example.conf"
         )
         self.assertIn('"${HOME}/${target}"', stdout.getvalue())
         self.assertIn('install -D -m "$mode"', stdout.getvalue())
+        self.assertIn('permission_mode="preserve-live"', stdout.getvalue())
+        self.assertIn('mode="$(stat -c "%a" -- "$destination")"', stdout.getvalue())
         self.assertIn("cp -p --", stdout.getvalue())
         self.assertNotIn(self.repo.as_posix(), stdout.getvalue())
         self.assertNotIn(self.home.as_posix(), stdout.getvalue())
         self.assertNotIn(self.system_root.as_posix(), stdout.getvalue())
-        self.assertNotIn("chmod", stdout.getvalue())
         self.assertNotIn(".easy-configs-tmp", stdout.getvalue())
 
     def test_generated_install_script_dry_run_does_not_write(self) -> None:

@@ -80,7 +80,7 @@ and
 Regenerate workspace JSON Schemas.
 .TP
 .B permissions
-Regenerate live permission observations.
+Regenerate the file and directory permission lock.
 .TP
 .B modules new
 Create a workspace-local module definition.  Related subcommands are
@@ -120,20 +120,21 @@ declares managed files and semantic directory batches.  Scoped entries are
 preferred:
 .PP
 .nf
-[[root.files]]
-path = "etc/example.conf"
+[root]
+files = [
+  "etc/example.conf",
+]
 
-[[user.files]]
-path = ".config/app/config.toml"
-mode = "0600"
+[user]
+files = [
+  { path = ".config/app/config.toml", mode = "0600" },
+]
+directories = [
+  { path = ".config/app/snippets", include = ["*.toml"], ignore = ["cache/*"] },
+]
 
-[[user.directories]]
-path = ".config/app/snippets"
-include = ["*.toml"]
-ignore = ["cache/*"]
-
-[[modules]]
-kind = "fish"
+[modules]
+fish = true
 .fi
 .PP
 Directory
@@ -142,6 +143,12 @@ patterns select matching relative leaf paths.  Directory
 .I ignore
 patterns exclude after includes.  Explicit file entries win over directory
 filters.
+.PP
+.I managed-permissions.toml
+records file and directory modes.  Install commands preserve existing live
+permissions by default and use manifest or locked modes for new paths.  Use
+.B \-\-permission-mode locked
+to enforce locked modes on existing paths.
 .SH MODULES
 Packaged and workspace module definitions expand into normal file and directory
 entries.  Workspace modules live under
@@ -162,7 +169,7 @@ and its
 .B modules check
 alias report explicit manifest paths that an available module could cover and
 print a ready
-.B [[modules]]
+.B [modules]
 snippet.
 .PP
 .B modules optimize

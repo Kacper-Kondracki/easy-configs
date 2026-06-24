@@ -14,6 +14,7 @@ from typing import Any, Literal, NamedTuple, TypeVar, cast
 
 from easy_config_manager.io_safety import classify_bytes
 from easy_config_manager.model import (
+    DEFAULT_DIRECTORY_MODE,
     DEFAULT_FILE_MODE,
     FileKind,
     ManagedDirectoryDeclaration,
@@ -26,7 +27,7 @@ from easy_config_manager.modules import expand_modules
 from easy_config_manager.paths import mapped_system_path
 
 ModeSource = Literal["repo", "system"]
-ManifestScope = Literal["legacy", "root", "user"]
+ManifestScope = Literal["root", "user"]
 DEFAULT_FILE_KIND = FileKind.TEXT
 DEFAULT_MANIFEST_FILENAME = "managed-files.toml"
 
@@ -35,7 +36,7 @@ class RawManifestEntry(NamedTuple):
     table_name: str
     scope: ManifestScope
     entry_index: int
-    item: dict[str, Any]
+    item: str | dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,7 @@ class ManifestFileOutput:
 @dataclass(frozen=True)
 class ManifestDirectoryOutput:
     managed_path: Path
+    mode: int
     kind: FileKind | None
     include: tuple[str, ...] = ()
     ignore: tuple[str, ...] = ()
@@ -130,6 +132,8 @@ def load_manifest_declared_entries_with_modules(
     repo: Path,
     layout: StoreLayout,
     manifest_path: Path,
+    *,
+    validate_overlaps: bool = True,
 ) -> tuple[
     list[ManagedFileDeclaration],
     list[ManagedDirectoryDeclaration],
@@ -167,7 +171,8 @@ def load_manifest_declared_entries_with_modules(
         seen_directories.add(declaration.managed_path)
         directories.append(declaration)
 
-    validate_manifest_overlaps(manifest_path, declarations, directories)
+    if validate_overlaps:
+        validate_manifest_overlaps(manifest_path, declarations, directories)
     return declarations, directories, modules
 
 
@@ -191,7 +196,7 @@ def read_manifest_array(
 ) -> list[object]:
     raw_entries = data.get(key, [])
     if not isinstance(raw_entries, list):
-        raise ValueError(f"{manifest_path} {key} must be an array of tables")
+        raise ValueError(f"{manifest_path} {key} must be an array")
     return cast(list[object], raw_entries)
 
 
@@ -201,14 +206,10 @@ def read_manifest_entries(
     key: Literal["files", "directories"],
 ) -> list[RawManifestEntry]:
     entries: list[RawManifestEntry] = []
-    entries.extend(
-        raw_entries_for_table(
-            read_manifest_array(data, manifest_path, key),
-            table_name=key,
-            scope="legacy",
-            manifest_path=manifest_path,
+    if key in data:
+        raise ValueError(
+            f"{manifest_path} top-level {key} is no longer supported; use [root] or [user]"
         )
-    )
 
     for scope in ("root", "user"):
         scoped_table = data.get(scope, {})
@@ -230,15 +231,30 @@ def read_module_entries(
     data: dict[str, Any],
     manifest_path: Path,
 ) -> list[RawManifestEntry]:
-    raw_entries = data.get("modules", [])
-    if not isinstance(raw_entries, list):
-        raise ValueError(f"{manifest_path} modules must be an array of tables")
-    return raw_entries_for_table(
-        cast(list[object], raw_entries),
-        table_name="modules",
-        scope="legacy",
-        manifest_path=manifest_path,
-    )
+    raw_entries = data.get("modules", {})
+    if not isinstance(raw_entries, dict):
+        raise ValueError(f"{manifest_path} [modules] must be a table")
+    entries: list[RawManifestEntry] = []
+    for index, (kind, item) in enumerate(cast(dict[str, object], raw_entries).items(), start=1):
+        if not kind:
+            raise ValueError(f"{manifest_path} modules entry #{index} kind must be non-empty")
+        if item is True:
+            parsed_item: dict[str, Any] = {"kind": kind}
+        elif isinstance(item, dict):
+            parsed_item = {"kind": kind, **cast(dict[str, Any], item)}
+        else:
+            raise ValueError(
+                f"{manifest_path} modules.{kind} must be true or an inline table"
+            )
+        entries.append(
+            RawManifestEntry(
+                table_name="modules",
+                scope="root",
+                entry_index=index,
+                item=parsed_item,
+            )
+        )
+    return entries
 
 
 def raw_entries_for_table(
@@ -250,14 +266,16 @@ def raw_entries_for_table(
 ) -> list[RawManifestEntry]:
     parsed: list[RawManifestEntry] = []
     for index, item in enumerate(entries, start=1):
-        if not isinstance(item, dict):
-            raise ValueError(f"{manifest_path} {table_name} entry #{index} must be a table")
+        if not isinstance(item, str) and not isinstance(item, dict):
+            raise ValueError(
+                f"{manifest_path} {table_name} entry #{index} must be a string or table"
+            )
         parsed.append(
             RawManifestEntry(
                 table_name=table_name,
                 scope=scope,
                 entry_index=index,
-                item=cast(dict[str, Any], item),
+                item=cast(str | dict[str, Any], item),
             )
         )
     return parsed
@@ -288,6 +306,7 @@ def manifest_declarations_to_tracked(
                 object_id=object_id,
                 expected_kind=expected_kind,
                 install_mode=declaration.mode,
+                install_mode_explicit=declaration.explicit_mode,
                 declared=True,
             )
         )
@@ -332,8 +351,7 @@ def generate_manifest_text(
     lines = [
         "#:schema ./schemas/managed-files.schema.json",
         "# Declarative map of managed config paths.",
-        "# Append [[root.files]], [[user.files]], [[root.directories]],",
-        "# or [[user.directories]] entries as needed.",
+        "# Add [root], [user], and [modules] entries as needed.",
         "",
     ]
 
@@ -365,8 +383,7 @@ def generate_manifest_declarations_text(
     lines = [
         "#:schema ./schemas/managed-files.schema.json",
         "# Declarative map of managed config paths.",
-        "# Append [[root.files]], [[user.files]], [[root.directories]],",
-        "# or [[user.directories]] entries as needed.",
+        "# Add [root], [user], and [modules] entries as needed.",
         "",
     ]
 
@@ -460,6 +477,7 @@ def compact_manifest_outputs(
     existing = [
         ManifestDirectoryOutput(
             managed_path=declaration.managed_path,
+            mode=declaration.mode,
             kind=declaration.kind if include_kind else None,
             include=declaration.include,
             ignore=declaration.ignore,
@@ -477,19 +495,55 @@ def append_manifest_outputs(
     files: Iterable[ManifestFileOutput],
     directories: Iterable[ManifestDirectoryOutput],
 ) -> None:
-    entries: list[ManifestOutputItem] = [*files, *directories]
+    file_items = sorted(files, key=lambda item: scoped_manifest_path(item.managed_path, "files")[1])
+    directory_items = sorted(
+        directories,
+        key=lambda item: scoped_manifest_path(item.managed_path, "directories")[1],
+    )
 
-    for entry in sorted(entries, key=manifest_entry_sort_key):
-        if isinstance(entry, ManifestFileOutput):
-            append_file_entry(lines, entry.managed_path, mode=entry.mode, kind=entry.kind)
-        else:
-            append_directory_entry(
+    for scope in ("root", "user"):
+        scoped_files = [
+            item
+            for item in file_items
+            if scoped_manifest_path(item.managed_path, "files")[0] == f"{scope}.files"
+        ]
+        scoped_directories = [
+            item
+            for item in directory_items
+            if scoped_manifest_path(item.managed_path, "directories")[0] == f"{scope}.directories"
+        ]
+        if not scoped_files and not scoped_directories:
+            continue
+        lines.append(f"[{scope}]")
+        if scoped_files:
+            append_manifest_array(
                 lines,
-                entry.managed_path,
-                kind=entry.kind,
-                include=entry.include,
-                ignore=entry.ignore,
+                "files",
+                (
+                    file_manifest_value(
+                        scoped_manifest_path(item.managed_path, "files")[1],
+                        mode=item.mode,
+                        kind=item.kind,
+                    )
+                    for item in scoped_files
+                ),
             )
+        if scoped_directories:
+            append_manifest_array(
+                lines,
+                "directories",
+                (
+                    directory_manifest_value(
+                        scoped_manifest_path(item.managed_path, "directories")[1],
+                        mode=item.mode,
+                        kind=item.kind,
+                        include=item.include,
+                        ignore=item.ignore,
+                    )
+                    for item in scoped_directories
+                ),
+            )
+        lines.append("")
 
 
 def manifest_entry_sort_key(
@@ -584,7 +638,13 @@ def compact_directory_outputs(
             continue
 
         kind = contained[0].kind
-        selected.append(ManifestDirectoryOutput(managed_path=candidate, kind=kind))
+        selected.append(
+            ManifestDirectoryOutput(
+                managed_path=candidate,
+                mode=DEFAULT_DIRECTORY_MODE,
+                kind=kind,
+            )
+        )
 
     return selected
 
@@ -672,72 +732,72 @@ def live_directory_leaf_paths(
     return paths
 
 
-def append_file_entry(
-    lines: list[str],
-    managed_path: Path,
+def append_manifest_array(lines: list[str], name: str, values: Iterable[str]) -> None:
+    lines.append(f"{name} = [")
+    for value in values:
+        lines.append(f"  {value},")
+    lines.append("]")
+
+
+def file_manifest_value(path: str, *, mode: int, kind: FileKind | None) -> str:
+    fields: list[tuple[str, str]] = []
+    if mode != DEFAULT_FILE_MODE:
+        fields.append(("mode", format_toml_string(f"{mode:04o}")))
+    if kind is not None and kind is not DEFAULT_FILE_KIND:
+        fields.append(("kind", format_toml_string(kind.value)))
+    return manifest_value(path, fields)
+
+
+def directory_manifest_value(
+    path: str,
     *,
     mode: int,
     kind: FileKind | None,
-) -> None:
-    table_name, display_path = scoped_manifest_path(managed_path, "files")
-    lines.append(f"[[{table_name}]]")
-    lines.append(f"path = {format_toml_string(display_path)}")
-    if mode != DEFAULT_FILE_MODE:
-        lines.append(f"mode = {format_toml_string(f'{mode:04o}')}")
+    include: tuple[str, ...],
+    ignore: tuple[str, ...],
+) -> str:
+    fields: list[tuple[str, str]] = []
+    if mode != DEFAULT_DIRECTORY_MODE:
+        fields.append(("mode", format_toml_string(f"{mode:04o}")))
     if kind is not None and kind is not DEFAULT_FILE_KIND:
-        lines.append(f"kind = {format_toml_string(kind.value)}")
-    lines.append("")
-
-
-def append_directory_entry(
-    lines: list[str],
-    managed_path: Path,
-    *,
-    kind: FileKind | None,
-    include: tuple[str, ...] = (),
-    ignore: tuple[str, ...] = (),
-) -> None:
-    table_name, display_path = scoped_manifest_path(managed_path, "directories")
-    lines.append(f"[[{table_name}]]")
-    lines.append(f"path = {format_toml_string(display_path)}")
-    if kind is not None and kind is not DEFAULT_FILE_KIND:
-        lines.append(f"kind = {format_toml_string(kind.value)}")
+        fields.append(("kind", format_toml_string(kind.value)))
     if include:
-        lines.append("include = [")
-        for pattern in include:
-            lines.append(f"  {format_toml_string(pattern)},")
-        lines.append("]")
+        fields.append(("include", format_toml_array(include)))
     if ignore:
-        lines.append("ignore = [")
-        for pattern in ignore:
-            lines.append(f"  {format_toml_string(pattern)},")
-        lines.append("]")
-    lines.append("")
+        fields.append(("ignore", format_toml_array(ignore)))
+    return manifest_value(path, fields)
+
+
+def manifest_value(path: str, fields: list[tuple[str, str]]) -> str:
+    if not fields:
+        return format_toml_string(path)
+    body = [f"path = {format_toml_string(path)}"]
+    body.extend(f"{key} = {value}" for key, value in fields)
+    return "{ " + ", ".join(body) + " }"
 
 
 def append_module_entries(
     lines: list[str],
     modules: Iterable[ManagedModuleDeclaration],
 ) -> None:
-    for module in modules:
-        lines.append("[[modules]]")
-        lines.append(f"kind = {format_toml_string(module.kind)}")
+    module_list = sorted(modules, key=lambda item: item.kind)
+    if not module_list:
+        return
+    lines.append("[modules]")
+    for module in module_list:
+        props: list[tuple[str, str]] = []
         if module.name != module.kind:
-            lines.append(f"name = {format_toml_string(module.name)}")
+            props.append(("name", format_toml_string(module.name)))
         for key in sorted(module.props):
-            value = module.props[key]
-            if isinstance(value, bool):
-                lines.append(f"{key} = {str(value).lower()}")
-            elif isinstance(value, int):
-                lines.append(f"{key} = {value}")
-            elif isinstance(value, str):
-                lines.append(f"{key} = {format_toml_string(value)}")
+            props.append((key, format_manifest_scalar(module.props[key])))
         if module.ignore:
-            lines.append("ignore = [")
-            for pattern in module.ignore:
-                lines.append(f"  {format_toml_string(pattern)},")
-            lines.append("]")
-        lines.append("")
+            props.append(("ignore", format_toml_array(module.ignore)))
+        if props:
+            body = ", ".join(f"{key} = {value}" for key, value in props)
+            lines.append(f"{module.kind} = {{ {body} }}")
+        else:
+            lines.append(f"{module.kind} = true")
+    lines.append("")
 
 
 def scoped_manifest_path(
@@ -753,12 +813,26 @@ def format_toml_string(value: str) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
+def format_toml_array(values: Iterable[str]) -> str:
+    return "[" + ", ".join(format_toml_string(value) for value in values) + "]"
+
+
+def format_manifest_scalar(value: object) -> str:
+    if isinstance(value, bool):
+        return str(value).lower()
+    if isinstance(value, int) and not isinstance(value, bool):
+        return str(value)
+    if isinstance(value, str):
+        return format_toml_string(value)
+    raise ValueError("module option values must be booleans, integers, or strings")
+
+
 def parse_manifest_entry(
     entry: RawManifestEntry,
     layout: StoreLayout,
     manifest_path: Path,
 ) -> ManagedFileDeclaration:
-    item = entry.item
+    item = normalize_manifest_item(entry, manifest_path)
     raw_path = item.get("path")
     if not isinstance(raw_path, str):
         raise ValueError(
@@ -773,6 +847,7 @@ def parse_manifest_entry(
             f"has unsupported path: {raw_path}"
         )
 
+    explicit_mode = "mode" in item
     raw_mode = item.get("mode", f"{DEFAULT_FILE_MODE:04o}")
     mode = parse_mode(raw_mode, manifest_path, entry.table_name, entry.entry_index)
 
@@ -790,6 +865,7 @@ def parse_manifest_entry(
         repo_path=repo_path,
         mode=mode,
         kind=kind,
+        explicit_mode=explicit_mode,
     )
 
 
@@ -798,16 +874,11 @@ def parse_manifest_directory_entry(
     layout: StoreLayout,
     manifest_path: Path,
 ) -> ManagedDirectoryDeclaration:
-    item = entry.item
+    item = normalize_manifest_item(entry, manifest_path)
     raw_path = item.get("path")
     if not isinstance(raw_path, str):
         raise ValueError(
             f"{manifest_path} {entry.table_name} entry #{entry.entry_index} needs string path"
-        )
-    if "mode" in item:
-        raise ValueError(
-            f"{manifest_path} {entry.table_name} entry #{entry.entry_index} must not set mode; "
-            "directory entries are copied with user-level file-copy permissions"
         )
 
     managed_path = managed_path_from_manifest_path(raw_path, entry.scope, manifest_path, entry)
@@ -826,6 +897,9 @@ def parse_manifest_directory_entry(
         entry.entry_index,
         default=None,
     )
+    explicit_mode = "mode" in item
+    raw_mode = item.get("mode", f"{DEFAULT_DIRECTORY_MODE:04o}")
+    mode = parse_mode(raw_mode, manifest_path, entry.table_name, entry.entry_index)
     ignore = parse_ignore(
         item.get("ignore", []),
         manifest_path,
@@ -842,9 +916,11 @@ def parse_manifest_directory_entry(
     return ManagedDirectoryDeclaration(
         managed_path=managed_path,
         repo_path=repo_path,
+        mode=mode,
         kind=kind,
         include=include,
         ignore=ignore,
+        explicit_mode=explicit_mode,
     )
 
 
@@ -852,7 +928,7 @@ def parse_module_entry(
     entry: RawManifestEntry,
     manifest_path: Path,
 ) -> ManagedModuleDeclaration:
-    item = entry.item
+    item = normalize_manifest_item(entry, manifest_path)
     raw_kind = item.get("kind")
     if not isinstance(raw_kind, str) or not raw_kind:
         raise ValueError(
@@ -872,6 +948,13 @@ def parse_module_entry(
     )
     props = {key: value for key, value in item.items() if key not in {"kind", "name", "ignore"}}
     return ManagedModuleDeclaration(kind=raw_kind, name=raw_name, props=props, ignore=ignore)
+
+
+def normalize_manifest_item(entry: RawManifestEntry, manifest_path: Path) -> dict[str, Any]:
+    if isinstance(entry.item, str):
+        return {"path": entry.item}
+    return entry.item
+    raise ValueError(f"{manifest_path} {entry.table_name} entry #{entry.entry_index} is invalid")
 
 
 def parse_ignore(
@@ -965,8 +1048,6 @@ def managed_path_from_manifest_path(
             f"{manifest_path} {entry.table_name} entry #{entry.entry_index} "
             f"has unsafe path: {raw_path}"
         )
-    if scope == "legacy":
-        return path
     if scope == "user":
         if path.parts and path.parts[0] == "user":
             raise ValueError(

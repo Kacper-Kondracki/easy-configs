@@ -14,7 +14,7 @@ The workspace layout is:
 
 - `easy-configs.toml`: workspace defaults
 - `managed-files.toml`: managed file and directory declarations
-- `managed-permissions.toml`: generated live permission observations
+- `managed-permissions.toml`: generated file and directory permission lock
 - `managed-modules.lock.toml`: generated module expansion state
 - `modules/*.toml`: workspace-local module definitions
 - `schemas/`: workspace-local JSON Schemas
@@ -57,28 +57,33 @@ The main command set is:
 Preferred manifest entries are scoped:
 
 ```toml
-[[root.files]]
-path = "etc/example.conf"
+[root]
+files = [
+  "etc/example.conf",
+]
 
-[[user.files]]
-path = ".config/app/config.toml"
+[user]
+files = [
+  ".config/app/config.toml",
+]
+directories = [
+  { path = ".config/app/snippets", include = ["*.toml"], ignore = ["cache/*"] },
+]
 
-[[user.directories]]
-path = ".config/app/snippets"
-include = ["*.toml"]
-ignore = ["cache/*"]
+[modules]
+fish = true
 ```
 
 Current semantics:
 
 - `mode = "0644"` is implicit for file entries.
+- `mode = "0755"` is implicit for directory entries.
 - `kind = "text"` is implicit for file entries.
 - omitted `kind` on directories means per-file inference.
-- directory entries do not support exact mode metadata.
 - directory `include` selects relative leaf paths; omitted means all files.
 - directory `ignore` excludes after includes.
 - explicit file entries win over directory filters.
-- older unscoped `[[files]]` and `[[directories]]` forms still parse.
+- legacy table-array manifest syntax is intentionally unsupported.
 - modules are loaded from packaged or workspace TOML definitions and expand into
   normal entries.
 - `modules suggest` and its `modules check` alias compare explicit manifest
@@ -92,6 +97,10 @@ file-vs-directory-vs-module decisions. `manifest regenerate` rebuilds from repo
 inventory and may compact directories. Single-file `conf.d` and `*.d`
 directories are still treated as directory batches because those paths are
 usually semantic include directories.
+
+`managed-permissions.toml` records file and directory modes. Installs preserve
+existing live permissions by default, use manifest or locked modes for missing
+paths, and only rewrite existing modes when `--permission-mode locked` is used.
 
 ## Install Scripts
 
@@ -132,5 +141,5 @@ development dependency group.
 - `install.py`: install planning and writes
 - `install_script.py`: portable install script generation
 - `bundle.py`: tar and Git bundle creation
-- `permissions.py`: live permission observation generation
+- `permissions.py`: permission lock parsing and generation
 - `manpages.py`: bundled man page access

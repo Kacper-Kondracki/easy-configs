@@ -13,7 +13,12 @@ from easy_config_manager.manifest import (
     path_ignored_by_directory,
     path_included_by_directory,
 )
-from easy_config_manager.model import ManagedDirectoryDeclaration, StoreLayout, TrackedFile
+from easy_config_manager.model import (
+    ManagedDirectoryDeclaration,
+    StoreLayout,
+    TrackedDirectory,
+    TrackedFile,
+)
 from easy_config_manager.paths import mapped_system_path
 
 
@@ -45,6 +50,21 @@ def load_inventory_files(
         )
         return reject_duplicate_tracked_paths(tracked)
     return load_tracked_files(repo, layout)
+
+
+def load_inventory_directories(
+    repo: Path,
+    layout: StoreLayout,
+    manifest_path: Path,
+) -> list[TrackedDirectory]:
+    if not manifest_exists(repo, manifest_path):
+        return []
+    _files, directories, _modules = load_manifest_entries_with_modules(
+        repo,
+        layout,
+        manifest_path,
+    )
+    return manifest_directories_to_tracked_directories(directories)
 
 
 def load_manifest_files(repo: Path, layout: StoreLayout, manifest_path: Path) -> list[TrackedFile]:
@@ -88,6 +108,7 @@ def load_tracked_files(repo: Path, layout: StoreLayout) -> list[TrackedFile]:
                 object_id=object_id,
                 expected_kind=classify_bytes(blob),
                 install_mode=None,
+                install_mode_explicit=False,
                 declared=False,
             )
         )
@@ -149,12 +170,29 @@ def manifest_directories_to_tracked(
                     object_id="",
                     expected_kind=expected_kind,
                     install_mode=None,
+                    install_mode_explicit=False,
                     declared=True,
                     origin=None,
                 )
             )
 
     return tracked
+
+
+def manifest_directories_to_tracked_directories(
+    declarations: list[ManagedDirectoryDeclaration],
+) -> list[TrackedDirectory]:
+    return [
+        TrackedDirectory(
+            repo_path=declaration.repo_path,
+            managed_path=declaration.managed_path,
+            install_mode=declaration.mode,
+            install_mode_explicit=declaration.explicit_mode,
+            declared=True,
+            origin=None,
+        )
+        for declaration in declarations
+    ]
 
 
 def iter_directory_leaf_paths(root: Path) -> set[Path]:

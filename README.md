@@ -73,35 +73,42 @@ Managed files live under `files/`:
 ```toml
 #:schema ./schemas/managed-files.schema.json
 
-[[root.files]]
-path = "etc/example.conf"
+[root]
+files = [
+  "etc/example.conf",
+]
 
-[[user.files]]
-path = ".config/app/config.toml"
-mode = "0600"
+[user]
+files = [
+  { path = ".config/app/config.toml", mode = "0600" },
+]
+directories = [
+  { path = ".config/app/snippets", include = ["*.toml"], ignore = ["cache/*"] },
+]
 
-[[user.directories]]
-path = ".config/app/snippets"
-include = ["*.toml"]
-ignore = ["cache/*"]
-
-[[modules]]
-kind = "fish"
+[modules]
+fish = true
 ```
 
 Fields:
 
 - `path`: root entries are relative to `/`; user entries are relative to `$HOME`
-- `mode`: octal install mode for individual file entries; omitted means `0644`
+- `mode`: octal install mode; omitted means `0644` for files and `0755` for
+  directories
 - `kind`: `text` or `binary`; omitted means text for files and per-file
   inference for directories
 - `include`: relative glob patterns for directory entries; omitted means all
   files
 - `ignore`: relative glob patterns excluded after `include`
 
-Explicit file entries win over directory filters. The older unscoped
-`[[files]]` and `[[directories]]` form still parses, using managed paths under
-`etc/`, `usr/`, or `user/`.
+Explicit file entries win over directory filters. Legacy table-array manifest
+syntax is intentionally unsupported.
+
+`managed-permissions.toml` is a generated permission lock. By default,
+`install` and generated install scripts preserve permissions on paths that
+already exist, while using manifest or locked modes for new files and
+directories. Pass `--permission-mode locked` to enforce locked modes on
+existing paths.
 
 ## Commands
 

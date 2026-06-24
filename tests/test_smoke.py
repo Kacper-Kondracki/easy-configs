@@ -83,12 +83,15 @@ class SmokeTests(unittest.TestCase):
         self.init_workspace()
         self.write_manifest(
             """
-[[root.files]]
-path = "etc/example.conf"
+[root]
+files = [
+  "etc/example.conf",
+]
 
-[[user.files]]
-path = ".config/app/config.toml"
-mode = "0600"
+[user]
+files = [
+  { path = ".config/app/config.toml", mode = "0600" },
+]
 """.lstrip()
         )
         self.write_repo_file("etc/example.conf", "enabled = true\n")
@@ -162,8 +165,10 @@ mode = "0600"
         self.init_workspace()
         self.write_manifest(
             """
-[[root.files]]
-path = "../outside.conf"
+[root]
+files = [
+  "../outside.conf",
+]
 """.lstrip()
         )
         self.write_repo_file("etc/placeholder.conf", "safe\n")
@@ -187,8 +192,10 @@ path = "../outside.conf"
         self.init_workspace()
         self.write_manifest(
             """
-[[user.files]]
-path = ".config/app/config.toml"
+[user]
+files = [
+  ".config/app/config.toml",
+]
 """.lstrip()
         )
         self.write_repo_file("user/.config/app/config.toml", "repo\n")
@@ -210,8 +217,10 @@ path = ".config/app/config.toml"
         self.init_workspace()
         self.write_manifest(
             """
-[[root.files]]
-path = "etc/example.conf"
+[root]
+files = [
+  "etc/example.conf",
+]
 """.lstrip()
         )
         self.write_repo_file("etc/example.conf", "repo\n")
@@ -248,8 +257,10 @@ path = "etc/example.conf"
         self.write_manifest(
             "\n".join(
                 [
-                    "[[user.files]]",
-                    f"path = {json.dumps(payload_path)}",
+                    "[user]",
+                    "files = [",
+                    f"  {json.dumps(payload_path)},",
+                    "]",
                     "",
                 ]
             )
@@ -285,13 +296,17 @@ path = "etc/example.conf"
     def test_directory_batch_pull_discovers_new_live_files_with_filters(self) -> None:
         self.init_workspace()
         self.write_manifest(
-            """
-[[user.directories]]
-path = ".config/app"
-kind = "text"
-include = ["*.toml", "conf.d/*.conf"]
-ignore = ["ignored.toml", "conf.d/skip.conf"]
-""".lstrip()
+            "\n".join(
+                [
+                    "[user]",
+                    "directories = [",
+                    '  { path = ".config/app", kind = "text", '
+                    'include = ["*.toml", "conf.d/*.conf"], '
+                    'ignore = ["ignored.toml", "conf.d/skip.conf"] },',
+                    "]",
+                    "",
+                ]
+            )
         )
         self.commit_workspace()
         app_dir = self.home / ".config/app"
@@ -332,9 +347,8 @@ ignore = ["ignored.toml", "conf.d/skip.conf"]
         self.init_workspace()
         self.write_manifest(
             """
-[[modules]]
-kind = "fish"
-functions = true
+[modules]
+fish = { functions = true }
 """.lstrip()
         )
         self.write_repo_file("user/.config/fish/config.fish", "set fish_greeting\n")
@@ -353,8 +367,8 @@ functions = true
 
         self.assertEqual(refresh.returncode, 0, refresh.stdout + refresh.stderr)
         manifest = (self.repo / "managed-files.toml").read_text(encoding="utf-8")
-        self.assertIn("[[modules]]", manifest)
-        self.assertIn('kind = "fish"', manifest)
+        self.assertIn("[modules]", manifest)
+        self.assertIn("fish = { functions = true }", manifest)
         self.assertIn("functions = true", manifest)
         self.assertNotIn('path = ".config/fish/config.fish"', manifest)
         lock = self.repo / "managed-modules.lock.toml"
@@ -367,8 +381,10 @@ functions = true
         self.init_workspace()
         self.write_manifest(
             """
-[[root.files]]
-path = "etc/example.conf"
+[root]
+files = [
+  "etc/example.conf",
+]
 """.lstrip()
         )
         self.write_repo_file("etc/example.conf", "repo\n")
@@ -391,8 +407,10 @@ path = "etc/example.conf"
         self.init_workspace()
         self.write_manifest(
             """
-[[root.files]]
-path = "etc/example.conf"
+[root]
+files = [
+  "etc/example.conf",
+]
 """.lstrip()
         )
         self.write_repo_file("etc/example.conf", "repo\n")
@@ -422,13 +440,15 @@ path = "etc/example.conf"
         self.init_workspace()
         self.write_manifest(
             """
-[[root.files]]
-path = "etc/text.conf"
-kind = "text"
+[root]
+files = [
+  { path = "etc/text.conf", kind = "text" },
+]
 
-[[user.files]]
-path = ".config/app/blob.bin"
-kind = "binary"
+[user]
+files = [
+  { path = ".config/app/blob.bin", kind = "binary" },
+]
 """.lstrip()
         )
         self.write_repo_file("etc/text.conf", "repo\n")

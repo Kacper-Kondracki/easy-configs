@@ -6,17 +6,20 @@ import tempfile
 from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Literal
 
 from easy_config_manager.compare import contents_equal
 from easy_config_manager.diff import line_count_change
 from easy_config_manager.io_safety import classify_bytes, human_size, read_regular_file
 from easy_config_manager.model import (
     CompareStrategy,
+    DirectoryInstallResult,
     FileKind,
     InstallResult,
     InstallStatus,
     Limits,
     SourceSnapshot,
+    TrackedDirectory,
     TrackedFile,
 )
 from easy_config_manager.output import Output
@@ -33,6 +36,7 @@ def plan_install(
     overwrite: bool,
     create_parents: bool,
     compare_strategy: CompareStrategy = CompareStrategy.CONTENT,
+    permission_mode: Literal["locked", "preserve-live"] = "preserve-live",
 ) -> list[InstallResult]:
     results: list[InstallResult] = []
 
@@ -108,7 +112,25 @@ def plan_install(
             )
             continue
 
+        current_mode = mode_for_path(destination)
+        target_mode = install_mode_for_file(tracked)
         if contents_equal(destination_content, source.content, compare_strategy):
+            if (
+                permission_mode == "locked"
+                and current_mode is not None
+                and current_mode != target_mode
+            ):
+                results.append(
+                    InstallResult(
+                        tracked=tracked,
+                        destination_path=destination,
+                        status=InstallStatus.WOULD_CHMOD,
+                        detail=f"mode {current_mode:04o} -> {target_mode:04o}",
+                        source_size=source.size,
+                        destination_size=len(destination_content),
+                    )
+                )
+                continue
             results.append(
                 InstallResult(
                     tracked=tracked,
@@ -149,11 +171,19 @@ def plan_install(
     return results
 
 
-def apply_install(results: Sequence[InstallResult], *, interactive: bool) -> list[InstallResult]:
+def apply_install(
+    results: Sequence[InstallResult],
+    *,
+    interactive: bool,
+    permission_mode: Literal["locked", "preserve-live"] = "preserve-live",
+) -> list[InstallResult]:
     applied: list[InstallResult] = []
 
     for result in results:
         if not result.is_change:
+            continue
+        if result.status is InstallStatus.WOULD_CHMOD:
+            applied.append(chmod_install_result(result))
             continue
         if result.content is None:
             applied.append(result.with_status(InstallStatus.WRITE_FAILED, "no validated content"))
@@ -168,7 +198,7 @@ def apply_install(results: Sequence[InstallResult], *, interactive: bool) -> lis
                 applied.append(result.with_status(InstallStatus.SKIPPED, "declined interactively"))
                 continue
 
-        applied.append(write_install_result(result))
+        applied.append(write_install_result(result, permission_mode=permission_mode))
 
     return applied
 
@@ -234,7 +264,11 @@ def read_destination(path: Path) -> bytes | None | InstallResult:
         return InstallResult.placeholder(InstallStatus.UNREADABLE_DESTINATION, str(exc))
 
 
-def write_install_result(result: InstallResult) -> InstallResult:
+def write_install_result(
+    result: InstallResult,
+    *,
+    permission_mode: Literal["locked", "preserve-live"],
+) -> InstallResult:
     temporary: Path | None = None
     destination = result.destination_path
 
@@ -247,9 +281,11 @@ def write_install_result(result: InstallResult) -> InstallResult:
         temporary = Path(temporary_name)
         with os.fdopen(fd, "wb") as handle:
             handle.write(result.content or b"")
-        mode = result.tracked.install_mode
-        if mode is None:
-            mode = 0o755 if result.tracked.git_mode == "100755" else 0o644
+        mode = install_mode_for_file(result.tracked)
+        if permission_mode == "preserve-live":
+            existing_mode = mode_for_path(destination)
+            if existing_mode is not None:
+                mode = existing_mode
         temporary.chmod(mode)
         temporary.replace(destination)
     except OSError as exc:
@@ -273,11 +309,127 @@ def write_install_result(result: InstallResult) -> InstallResult:
     )
 
 
+def chmod_install_result(result: InstallResult) -> InstallResult:
+    try:
+        result.destination_path.chmod(install_mode_for_file(result.tracked))
+    except OSError as exc:
+        return result.with_status(InstallStatus.WRITE_FAILED, str(exc))
+    return result.with_status(InstallStatus.CHMODDED, "mode updated")
+
+
+def install_mode_for_file(tracked: TrackedFile) -> int:
+    if tracked.install_mode is not None:
+        return tracked.install_mode
+    if tracked.git_mode == "100755":
+        return 0o755
+    return 0o644
+
+
+def mode_for_path(path: Path) -> int | None:
+    try:
+        return stat.S_IMODE(path.stat().st_mode)
+    except OSError:
+        return None
+
+
 def install_change_detail(old: bytes, new: bytes) -> str:
     line_detail = line_count_change(old, new)
     if "binary" not in line_detail:
         return line_detail
     return f"{human_size(len(old))} live -> {human_size(len(new))} repo"
+
+
+def plan_directory_install(
+    tracked_directories: Sequence[TrackedDirectory],
+    *,
+    home: Path,
+    system_root: Path,
+    permission_mode: Literal["locked", "preserve-live"] = "preserve-live",
+) -> list[DirectoryInstallResult]:
+    results: list[DirectoryInstallResult] = []
+    for tracked in tracked_directories:
+        destination = mapped_system_path(tracked.managed_path, home, system_root)
+        try:
+            metadata = destination.lstat()
+        except FileNotFoundError:
+            results.append(
+                DirectoryInstallResult(
+                    tracked=tracked,
+                    destination_path=destination,
+                    status=InstallStatus.WOULD_CREATE,
+                    detail=f"create directory mode {tracked.install_mode:04o}",
+                    target_mode=tracked.install_mode,
+                )
+            )
+            continue
+        except OSError as exc:
+            results.append(
+                DirectoryInstallResult(
+                    tracked=tracked,
+                    destination_path=destination,
+                    status=InstallStatus.UNREADABLE_DESTINATION,
+                    detail=str(exc),
+                )
+            )
+            continue
+
+        if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISDIR(metadata.st_mode):
+            results.append(
+                DirectoryInstallResult(
+                    tracked=tracked,
+                    destination_path=destination,
+                    status=InstallStatus.UNSAFE_DESTINATION,
+                    detail="destination is not a directory",
+                )
+            )
+            continue
+
+        current_mode = stat.S_IMODE(metadata.st_mode)
+        if permission_mode == "locked" and current_mode != tracked.install_mode:
+            results.append(
+                DirectoryInstallResult(
+                    tracked=tracked,
+                    destination_path=destination,
+                    status=InstallStatus.WOULD_CHMOD,
+                    detail=f"mode {current_mode:04o} -> {tracked.install_mode:04o}",
+                    current_mode=current_mode,
+                    target_mode=tracked.install_mode,
+                )
+            )
+            continue
+
+        results.append(
+            DirectoryInstallResult(
+                tracked=tracked,
+                destination_path=destination,
+                status=InstallStatus.SAME,
+                current_mode=current_mode,
+                target_mode=tracked.install_mode,
+            )
+        )
+    return results
+
+
+def apply_directory_install(
+    results: Sequence[DirectoryInstallResult],
+    *,
+    permission_mode: Literal["locked", "preserve-live"] = "preserve-live",
+) -> list[DirectoryInstallResult]:
+    applied: list[DirectoryInstallResult] = []
+    for result in results:
+        if not result.is_change:
+            continue
+        try:
+            if result.status is InstallStatus.WOULD_CREATE:
+                result.destination_path.mkdir(parents=True, exist_ok=True)
+                result.destination_path.chmod(result.tracked.install_mode)
+                applied.append(result.with_status(InstallStatus.CREATED, "directory created"))
+            elif result.status is InstallStatus.WOULD_CHMOD and permission_mode == "locked":
+                result.destination_path.chmod(result.tracked.install_mode)
+                applied.append(result.with_status(InstallStatus.CHMODDED, "mode updated"))
+        except OSError as exc:
+            applied.append(result.with_status(InstallStatus.WRITE_FAILED, str(exc)))
+    return applied
 
 
 def prompt_install_choice(result: InstallResult) -> str:
@@ -320,3 +472,29 @@ def print_install_results(
         f"Summary: {len(results)} tracked, {same} same, "
         f"{changed} install change(s), {problems} safety/read problem(s)."
     )
+
+
+def print_directory_install_results(
+    results: Sequence[DirectoryInstallResult],
+    *,
+    verbose: bool,
+    output: Output | None = None,
+) -> None:
+    output = output or Output()
+    visible = [result for result in results if verbose or result.status is not InstallStatus.SAME]
+    for result in visible:
+        detail = f" ({result.detail})" if result.detail else ""
+        print(
+            f"{output.status(result.status.value):>28} "
+            f"{result.tracked.managed_path.as_posix()}/ -> {result.destination_path}{detail}"
+        )
+
+    counts = Counter(result.status for result in results)
+    changed = sum(counts[status] for status in InstallStatus.change_statuses())
+    problems = sum(counts[status] for status in InstallStatus.problem_statuses())
+    same = counts[InstallStatus.SAME]
+    if results:
+        print(
+            f"Directory summary: {len(results)} tracked, {same} same, "
+            f"{changed} permission change(s), {problems} problem(s)."
+        )

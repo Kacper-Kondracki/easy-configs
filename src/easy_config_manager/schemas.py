@@ -113,6 +113,12 @@ def path_entry_schema(*, directory: bool) -> dict[str, Any]:
         "kind": {"enum": ["text", "binary"]},
     }
     if directory:
+        properties["mode"] = {
+            "anyOf": [
+                {"type": "string", "pattern": "^[0-7]{3,4}$"},
+                {"type": "integer", "minimum": 0, "maximum": 511},
+            ]
+        }
         properties["ignore"] = {"type": "array", "items": {"type": "string"}}
         properties["include"] = {"type": "array", "items": {"type": "string", "minLength": 1}}
     else:
@@ -122,11 +128,17 @@ def path_entry_schema(*, directory: bool) -> dict[str, Any]:
                 {"type": "integer", "minimum": 0, "maximum": 511},
             ]
         }
-    return {
+    table_schema = {
         "type": "object",
         "additionalProperties": False,
         "required": ["path"],
         "properties": properties,
+    }
+    return {
+        "anyOf": [
+            {"type": "string", "minLength": 1},
+            table_schema,
+        ],
     }
 
 
@@ -147,8 +159,6 @@ def managed_files_schema(*, repo: Path | None = None) -> dict[str, Any]:
         {
             "additionalProperties": False,
             "properties": {
-                "files": {"type": "array", "items": path_entry_schema(directory=False)},
-                "directories": {"type": "array", "items": path_entry_schema(directory=True)},
                 "root": scoped_manifest_schema(),
                 "user": scoped_manifest_schema(),
                 "modules": module_entries_schema(repo=repo),
@@ -160,28 +170,32 @@ def managed_files_schema(*, repo: Path | None = None) -> dict[str, Any]:
 
 def module_entries_schema(*, repo: Path | None) -> dict[str, Any]:
     definitions = load_module_definitions(repo or Path.cwd())
-    module_schemas = [
-        module_manifest_entry_schema(definition)
-        for definition in sorted(definitions.values(), key=lambda item: item.kind)
-    ]
-    if not module_schemas:
-        return {"type": "array", "maxItems": 0}
-    return {"type": "array", "items": {"oneOf": module_schemas}}
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            definition.kind: module_manifest_entry_schema(definition)
+            for definition in sorted(definitions.values(), key=lambda item: item.kind)
+        },
+    }
 
 
 def module_manifest_entry_schema(definition: ModuleDefinition) -> dict[str, Any]:
     properties: dict[str, Any] = {
-        "kind": {"const": definition.kind},
         "name": {"type": "string"},
         "ignore": {"type": "array", "items": {"type": "string"}},
     }
     for option in definition.options.values():
         properties[option.name] = option_value_schema(option.type)
     return {
-        "type": "object",
-        "additionalProperties": False,
-        "required": ["kind"],
-        "properties": properties,
+        "anyOf": [
+            {"const": True},
+            {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": properties,
+            },
+        ],
     }
 
 
@@ -202,22 +216,35 @@ def managed_permissions_schema() -> dict[str, Any]:
             "properties": {
                 "version": {"const": 1},
                 "source": {"enum": ["repo", "live"]},
-                "files": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "additionalProperties": False,
-                        "required": ["path", "mode"],
-                        "properties": {
-                            "path": {"type": "string"},
-                            "mode": {"type": "string", "pattern": "^[0-7]{3,4}$"},
-                        },
-                    },
-                },
+                "root": scoped_permissions_schema(),
+                "user": scoped_permissions_schema(),
             },
         }
     )
     return schema
+
+
+def scoped_permissions_schema() -> dict[str, Any]:
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "files": {"type": "array", "items": permission_entry_schema()},
+            "directories": {"type": "array", "items": permission_entry_schema()},
+        },
+    }
+
+
+def permission_entry_schema() -> dict[str, Any]:
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["path", "mode"],
+        "properties": {
+            "path": {"type": "string"},
+            "mode": {"type": "string", "pattern": "^[0-7]{3,4}$"},
+        },
+    }
 
 
 def managed_modules_lock_schema() -> dict[str, Any]:

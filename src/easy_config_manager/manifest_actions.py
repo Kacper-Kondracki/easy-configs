@@ -10,6 +10,8 @@ from easy_config_manager.manifest import (
     load_manifest_declared_entries_with_modules,
     load_manifest_entries_with_modules,
     manifest_directory_covers_path,
+    path_is_within,
+    validate_manifest_overlaps,
 )
 from easy_config_manager.model import (
     ManagedDirectoryDeclaration,
@@ -122,6 +124,7 @@ def manifest_add_text(
         repo,
         layout,
         manifest_path,
+        validate_overlaps=False,
     )
     expanded_files, expanded_directories, _modules = load_manifest_entries_with_modules(
         repo,
@@ -183,8 +186,13 @@ def manifest_optimize_modules_text(
     optimized_directories = [
         directory
         for directory in declared_directories
-        if not module_expansion_covers_directory(directory, expansion.directories)
+        if not module_expansion_covers_directory(
+            directory,
+            expansion.directories,
+            expansion.files,
+        )
     ]
+    validate_manifest_overlaps(manifest_path, optimized_files, optimized_directories)
     return generate_manifest_declarations_text(
         repo,
         optimized_files,
@@ -213,8 +221,18 @@ def module_expansion_covers_file(
 def module_expansion_covers_directory(
     directory: ManagedDirectoryDeclaration,
     module_directories: list[ManagedDirectoryDeclaration],
+    module_files: list[ManagedFileDeclaration],
 ) -> bool:
-    return any(
-        module_directory.managed_path == directory.managed_path
+    if any(
+        directory_paths_overlap(directory.managed_path, module_directory.managed_path)
         for module_directory in module_directories
+    ):
+        return True
+    return any(
+        manifest_directory_covers_path(directory, module_file.managed_path)
+        for module_file in module_files
     )
+
+
+def directory_paths_overlap(first: Path, second: Path) -> bool:
+    return path_is_within(first, second) or path_is_within(second, first)

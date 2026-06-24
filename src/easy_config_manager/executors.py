@@ -15,7 +15,11 @@ class InstallExecutor:
 @dataclass(frozen=True)
 class LocalInstallExecutor(InstallExecutor):
     def apply(self, results: Sequence[InstallResult]) -> list[InstallResult]:
-        return [write_install_result(result) for result in results if result.is_change]
+        return [
+            write_install_result(result, permission_mode="preserve-live")
+            for result in results
+            if result.is_change
+        ]
 
 
 @dataclass(frozen=True)

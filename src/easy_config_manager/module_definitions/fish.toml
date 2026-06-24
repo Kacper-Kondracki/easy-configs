@@ -5,7 +5,7 @@ description = "Fish shell configuration."
 [options]
 config = { type = "boolean", default = true }
 functions = { type = "boolean", default = false }
-conf_d = { type = "boolean", default = false }
+conf-d = { type = "boolean", default = false }
 completions = { type = "boolean", default = false }
 variables = { type = "boolean", default = false }
 plugins = { type = "boolean", default = false }
@@ -45,7 +45,7 @@ ignore_path = "functions"
 
 [[directories]]
 path = "user/.config/fish/conf.d"
-option = "conf_d"
+option = "conf-d"
 kind = "text"
 ignore_path = "conf.d"
 

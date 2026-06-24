@@ -55,7 +55,7 @@ Write commands write by default:
 - `manifest fmt` formats and sorts `managed-files.toml`
 - `manifest regenerate` rebuilds the manifest from repo inventory
 - `schemas` writes workspace schemas
-- `permissions` writes live permission observations
+- `permissions` writes the file and directory permission lock
 - `modules optimize` rewrites the manifest without entries covered by declared modules
 - `man install` writes packaged man pages
 
@@ -96,10 +96,10 @@ directories are compacted even when they contain one file.
 Directory entries support safe relative glob filters:
 
 ```toml
-[[user.directories]]
-path = ".config/app/snippets"
-include = ["*.toml"]
-ignore = ["cache/*"]
+[user]
+directories = [
+  { path = ".config/app/snippets", include = ["*.toml"], ignore = ["cache/*"] },
+]
 ```
 
 An empty or omitted `include` means all files. `ignore` excludes after
@@ -120,9 +120,14 @@ easy-configs modules new demo --file user/.config/demo/config.toml
 ```
 
 `modules suggest` and its `modules check` alias report explicit manifest paths
-that an available module could cover and print a ready `[[modules]]` snippet.
+that an available module could cover and print a ready `[modules]` snippet.
 `modules optimize` removes explicit manifest entries already covered by
 declared modules.
+
+`permissions` writes `managed-permissions.toml` with file and directory modes.
+Install commands preserve existing live permissions by default and use locked
+or manifest modes for new paths. Use `--permission-mode locked` to enforce
+locked modes on existing paths.
 
 `easy-configs schemas` writes workspace-aware schemas. The main manifest schema
 is generated from packaged and workspace module definitions, so known module

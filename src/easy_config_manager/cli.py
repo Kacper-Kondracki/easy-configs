@@ -18,9 +18,16 @@ from easy_config_manager.config import (
 )
 from easy_config_manager.diff import DiffOptions, render_scan_diff
 from easy_config_manager.git import GitError, dirty_tracked_paths, find_repo_root, git_bytes
-from easy_config_manager.install import apply_install, plan_install, print_install_results
+from easy_config_manager.install import (
+    apply_directory_install,
+    apply_install,
+    plan_directory_install,
+    plan_install,
+    print_directory_install_results,
+    print_install_results,
+)
 from easy_config_manager.install_script import generate_install_script
-from easy_config_manager.inventory import load_inventory_files
+from easy_config_manager.inventory import load_inventory_directories, load_inventory_files
 from easy_config_manager.io_safety import parse_size
 from easy_config_manager.manifest import ModeSource, format_toml_string
 from easy_config_manager.manifest_actions import (
@@ -45,6 +52,7 @@ from easy_config_manager.model import (
     DEFAULT_PERMISSIONS_PATH,
     DEFAULT_STORE_ROOT,
     CompareStrategy,
+    DirectoryInstallResult,
     GitBundleMode,
     InstallResult,
     InstallStatus,
@@ -63,7 +71,12 @@ from easy_config_manager.modules import (
 )
 from easy_config_manager.output import Output, cast_color_mode
 from easy_config_manager.paths import mapped_system_path
-from easy_config_manager.permissions import generate_permissions_text
+from easy_config_manager.permissions import (
+    apply_permission_lock,
+    cast_permission_mode,
+    generate_permissions_text,
+    load_permission_lock,
+)
 from easy_config_manager.scan import print_scan_results, scan_tracked_files, write_scan_result
 from easy_config_manager.schemas import schema_names, schema_text, write_workspace_schemas
 
@@ -135,6 +148,12 @@ def build_parser(*, show_advanced: bool = False) -> argparse.ArgumentParser:
         "--backup-dir", help=advanced_help("Directory for preflight backups.", show_advanced)
     )
     install_parser.add_argument(
+        "--permission-mode",
+        choices=("preserve-live", "locked"),
+        default="preserve-live",
+        help="Preserve existing live permissions or enforce managed-permissions.toml.",
+    )
+    install_parser.add_argument(
         "--no-backup",
         action="store_true",
         help=advanced_help("Do not create overwrite backups.", show_advanced),
@@ -154,6 +173,12 @@ def build_parser(*, show_advanced: bool = False) -> argparse.ArgumentParser:
         "--no-backup",
         action="store_true",
         help=advanced_help("Omit backup commands.", show_advanced),
+    )
+    script_parser.add_argument(
+        "--permission-mode",
+        choices=("preserve-live", "locked"),
+        default="preserve-live",
+        help="Preserve existing live permissions or enforce managed-permissions.toml.",
     )
     script_parser.set_defaults(func=command_script)
 
@@ -214,9 +239,7 @@ def build_parser(*, show_advanced: bool = False) -> argparse.ArgumentParser:
     )
     schemas_parser.set_defaults(func=command_schemas)
 
-    permissions_parser = subparsers.add_parser(
-        "permissions", help="Refresh live permission observations."
-    )
+    permissions_parser = subparsers.add_parser("permissions", help="Refresh the permission lock.")
     add_scan_args(permissions_parser, show_advanced)
     permissions_parser.add_argument("--dry-run", action="store_true", help="Print without writing.")
     permissions_parser.add_argument(
@@ -436,8 +459,7 @@ def command_init(args: argparse.Namespace) -> int:
             [
                 "#:schema ./schemas/managed-files.schema.json",
                 "# Declarative map of managed config paths.",
-                "# Add [[root.files]], [[user.files]], [[root.directories]],",
-                "# or [[user.directories]] entries as needed.",
+                "# Add [root], [user], and [modules] entries as needed.",
                 "",
             ]
         ),
@@ -537,7 +559,20 @@ def command_pull(args: argparse.Namespace) -> int:
 def command_install(args: argparse.Namespace) -> int:
     repo, _config, layout, home, system_root, limits, manifest_path = runtime(args)
     output = Output(color=cast_color_mode(getattr(args, "color", "auto")))
+    permission_mode = cast_permission_mode(args.permission_mode)
     tracked = load_inventory_files(repo, layout, manifest_path)
+    directories = load_inventory_directories(repo, layout, manifest_path)
+    tracked, directories = apply_permission_lock(
+        tracked,
+        directories,
+        load_permission_lock(repo),
+    )
+    directory_results = plan_directory_install(
+        directories,
+        home=home,
+        system_root=system_root,
+        permission_mode=permission_mode,
+    )
     results = plan_install(
         repo,
         tracked,
@@ -547,10 +582,13 @@ def command_install(args: argparse.Namespace) -> int:
         overwrite=True,
         create_parents=True,
         compare_strategy=compare_strategy_for_args(args),
+        permission_mode=permission_mode,
     )
+    print_directory_install_results(directory_results, verbose=args.verbose, output=output)
     print_install_results(results, verbose=args.verbose, output=output)
-    problems = [result for result in results if result.is_problem]
-    changes = [result for result in results if result.is_change]
+    problems = [result for result in [*directory_results, *results] if result.is_problem]
+    changes = [result for result in [*directory_results, *results] if result.is_change]
+    file_changes = [result for result in results if result.is_change]
     if problems:
         print("Install blocked: resolve safety/read problem(s) first.", file=sys.stderr)
         return 2
@@ -558,7 +596,7 @@ def command_install(args: argparse.Namespace) -> int:
         return 1 if changes else 0
     if not args.no_backup:
         backup_results = create_preflight_backups(
-            plan_backups(changes, resolve_backup_dir(repo, args.backup_dir))
+            plan_backups(file_changes, resolve_backup_dir(repo, args.backup_dir))
         )
         for backup_result in backup_results:
             if backup_result.ok:
@@ -577,20 +615,45 @@ def command_install(args: argparse.Namespace) -> int:
                 "Install blocked: preflight backup failed; no files were written.", file=sys.stderr
             )
             return 2
-    write_results = apply_install(results, interactive=args.interactive)
+    directory_write_results = apply_directory_install(
+        directory_results,
+        permission_mode=permission_mode,
+    )
+    write_results = apply_install(
+        results,
+        interactive=args.interactive,
+        permission_mode=permission_mode,
+    )
+    print_directory_install_results(directory_write_results, verbose=True, output=output)
     print_install_results(write_results, verbose=True, output=output)
-    if any(result.is_problem for result in write_results):
+    if any(result.is_problem for result in [*directory_write_results, *write_results]):
         return 2
     return 0
 
 
 def command_script(args: argparse.Namespace) -> int:
     repo, _config, layout, home, system_root, _limits, manifest_path = runtime(args)
+    permission_mode = cast_permission_mode(args.permission_mode)
     script_path = resolve_script_path(repo, args.path)
     repo_root_relative_to_script = (
         None if script_path is None else Path(os.path.relpath(repo, script_path.parent))
     )
     tracked = load_inventory_files(repo, layout, manifest_path)
+    directories = load_inventory_directories(repo, layout, manifest_path)
+    tracked, directories = apply_permission_lock(
+        tracked,
+        directories,
+        load_permission_lock(repo),
+    )
+    directory_results = [
+        DirectoryInstallResult(
+            tracked=item,
+            destination_path=mapped_system_path(item.managed_path, home, system_root),
+            status=InstallStatus.WOULD_CREATE,
+            target_mode=item.install_mode,
+        )
+        for item in directories
+    ]
     results = [
         InstallResult(
             tracked=item,
@@ -604,10 +667,12 @@ def command_script(args: argparse.Namespace) -> int:
     backup_dir = None if args.no_backup else resolve_backup_dir(repo, args.backup_dir)
     script = generate_install_script(
         results,
+        directory_results,
         repo=repo,
         backup_dir=backup_dir,
         create_parents=True,
         include_backups=not args.no_backup,
+        permission_mode=permission_mode,
         portable_repo_root=script_path is None,
         repo_root_relative_to_script=repo_root_relative_to_script,
         backup_root_relative_to_repo=relative_to_repo_or_none(repo, backup_dir),
@@ -758,8 +823,14 @@ def command_permissions(args: argparse.Namespace) -> int:
     if output_path.is_absolute() or ".." in output_path.parts:
         raise ValueError("permissions output path must be relative to the workspace")
     tracked = load_inventory_files(repo, layout, manifest_path)
+    directories = load_inventory_directories(repo, layout, manifest_path)
     text = generate_permissions_text(
-        repo, tracked, source="live", home=home, system_root=system_root
+        repo,
+        tracked,
+        directories,
+        source="live",
+        home=home,
+        system_root=system_root,
     )
     return print_or_write(
         repo, output_path.as_posix(), text, dry_run=args.dry_run, label="Permissions"
@@ -881,10 +952,12 @@ def command_modules_suggest(args: argparse.Namespace) -> int:
         detail = f" - {suggestion.description}" if suggestion.description else ""
         print(f"{suggestion.kind}{detail}")
         print("Suggested manifest entry:")
-        print("[[modules]]")
-        print(f"kind = {format_toml_string(suggestion.kind)}")
-        for option in suggestion.enabled_options:
-            print(f"{option} = true")
+        print("[modules]")
+        if suggestion.enabled_options:
+            options = ", ".join(f"{option} = true" for option in suggestion.enabled_options)
+            print(f"{suggestion.kind} = {{ {options} }}")
+        else:
+            print(f"{suggestion.kind} = true")
         print("Covers:")
         for path in suggestion.paths:
             print(f"  {path.as_posix()}")
@@ -1000,6 +1073,9 @@ def print_or_write(repo: Path, output: str, text: str, *, dry_run: bool, label: 
     if output_path.is_absolute() or ".." in output_path.parts:
         raise ValueError(f"{label.lower()} output path must be relative to the workspace")
     destination = repo / output_path
+    if path_text_matches(destination, text):
+        print(f"{label} unchanged: {destination}")
+        return 0
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(text, encoding="utf-8")
     print(f"{label} written: {destination}")
@@ -1013,8 +1089,21 @@ def write_module_lock_if_needed(repo: Path, layout: StoreLayout, manifest_path: 
     if not modules:
         return
     destination = repo / "managed-modules.lock.toml"
-    destination.write_text(generated_module_lock_text(modules, layout, repo=repo), encoding="utf-8")
+    text = generated_module_lock_text(modules, layout, repo=repo)
+    if path_text_matches(destination, text):
+        print(f"Module lock unchanged: {destination}")
+        return
+    destination.write_text(text, encoding="utf-8")
     print(f"Module lock written: {destination}")
+
+
+def path_text_matches(path: Path, text: str) -> bool:
+    try:
+        return path.read_text(encoding="utf-8") == text
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return False
 
 
 def resolve_workspace_relative_path(repo: Path, value: str | None, default: Path) -> Path:

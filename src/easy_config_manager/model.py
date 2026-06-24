@@ -13,6 +13,7 @@ DEFAULT_MODULE_DEFINITIONS_ROOT = Path("modules")
 DEFAULT_SCHEMA_ROOT = Path("schemas")
 DEFAULT_BUNDLE_OUTPUT_DIR = Path("bundles")
 DEFAULT_FILE_MODE = 0o644
+DEFAULT_DIRECTORY_MODE = 0o755
 DEFAULT_MAX_TEXT_BYTES = 2 * 1024 * 1024
 DEFAULT_MAX_BINARY_BYTES = 5 * 1024 * 1024
 DEFAULT_MAX_BUNDLE_ENTRY_BYTES = 10 * 1024 * 1024
@@ -76,8 +77,10 @@ class InstallStatus(Enum):
     SAME = "same"
     WOULD_CREATE = "would-create"
     WOULD_UPDATE = "would-update"
+    WOULD_CHMOD = "would-chmod"
     CREATED = "created"
     UPDATED = "updated"
+    CHMODDED = "chmodded"
     BLOCKED_EXISTING_CHANGE = "blocked-existing-change"
     KIND_MISMATCH = "kind-mismatch"
     MISSING_PARENT = "missing-parent"
@@ -106,8 +109,10 @@ class InstallStatus(Enum):
         return {
             cls.WOULD_CREATE,
             cls.WOULD_UPDATE,
+            cls.WOULD_CHMOD,
             cls.CREATED,
             cls.UPDATED,
+            cls.CHMODDED,
         }
 
 
@@ -177,6 +182,7 @@ class ManagedFileDeclaration:
     repo_path: Path
     mode: int
     kind: FileKind | None = None
+    explicit_mode: bool = False
 
     @property
     def git_mode(self) -> str:
@@ -189,9 +195,11 @@ class ManagedFileDeclaration:
 class ManagedDirectoryDeclaration:
     managed_path: Path
     repo_path: Path
+    mode: int = DEFAULT_DIRECTORY_MODE
     kind: FileKind | None = None
     include: tuple[str, ...] = ()
     ignore: tuple[str, ...] = ()
+    explicit_mode: bool = False
 
 
 @dataclass(frozen=True)
@@ -210,7 +218,18 @@ class TrackedFile:
     object_id: str
     expected_kind: FileKind | None
     install_mode: int | None = None
+    install_mode_explicit: bool = False
     declared: bool = False
+    origin: str | None = None
+
+
+@dataclass(frozen=True)
+class TrackedDirectory:
+    repo_path: Path
+    managed_path: Path
+    install_mode: int = DEFAULT_DIRECTORY_MODE
+    install_mode_explicit: bool = False
+    declared: bool = True
     origin: str | None = None
 
 
@@ -278,6 +297,7 @@ class InstallResult:
                 object_id="",
                 expected_kind=FileKind.TEXT,
                 install_mode=None,
+                install_mode_explicit=False,
                 declared=False,
                 origin=None,
             ),
@@ -285,6 +305,27 @@ class InstallResult:
             status=status,
             detail=detail,
         )
+
+
+@dataclass(frozen=True)
+class DirectoryInstallResult:
+    tracked: TrackedDirectory
+    destination_path: Path
+    status: InstallStatus
+    detail: str = ""
+    current_mode: int | None = None
+    target_mode: int | None = None
+
+    @property
+    def is_problem(self) -> bool:
+        return self.status in InstallStatus.problem_statuses()
+
+    @property
+    def is_change(self) -> bool:
+        return self.status in InstallStatus.change_statuses()
+
+    def with_status(self, status: InstallStatus, detail: str = "") -> DirectoryInstallResult:
+        return replace(self, status=status, detail=detail)
 
 
 @dataclass(frozen=True)

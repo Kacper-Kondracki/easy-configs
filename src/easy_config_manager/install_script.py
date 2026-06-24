@@ -2,17 +2,21 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Literal
 
-from easy_config_manager.model import InstallResult, InstallStatus
+from easy_config_manager.install import install_mode_for_file
+from easy_config_manager.model import DirectoryInstallResult, InstallResult, InstallStatus
 
 
 def generate_install_script(
     results: Sequence[InstallResult],
+    directory_results: Sequence[DirectoryInstallResult] = (),
     *,
     repo: Path,
     backup_dir: Path | None,
     create_parents: bool,
     include_backups: bool,
+    permission_mode: Literal["locked", "preserve-live"] = "preserve-live",
     portable_repo_root: bool = False,
     portable_backup_root: bool = False,
     repo_root_relative_to_script: Path | None = None,
@@ -41,6 +45,7 @@ def generate_install_script(
     lines.extend(
         [
             "dry_run=0",
+            f"permission_mode={quote_script_arg(permission_mode)}",
             "",
             "for arg in \"$@\"; do",
             '  case "$arg" in',
@@ -65,6 +70,9 @@ def generate_install_script(
             "  local backup=${4:-}",
             "",
             '  test -f "${repo_root}/${source}"',
+            '  if [[ "$permission_mode" == "preserve-live" && -e "$destination" ]]; then',
+            '    mode="$(stat -c "%a" -- "$destination")"',
+            "  fi",
             '  if (( dry_run )); then',
             '    if [[ -n "$backup" && -e "$destination" ]]; then',
             '      printf "DRY-RUN backup %s -> %s\\n" "$destination" "$backup"',
@@ -80,6 +88,34 @@ def generate_install_script(
             install_command(create_parents),
             "}",
             "",
+            "chmod_file() {",
+            "  local mode=$1",
+            "  local destination=$2",
+            "",
+            '  if [[ "$permission_mode" == "preserve-live" ]]; then',
+            "    return",
+            "  fi",
+            '  if (( dry_run )); then',
+            '    printf "DRY-RUN chmod %s %s\\n" "$mode" "$destination"',
+            "    return",
+            "  fi",
+            '  chmod "$mode" "$destination"',
+            "}",
+            "",
+            "install_directory() {",
+            "  local mode=$1",
+            "  local destination=$2",
+            "",
+            '  if [[ -d "$destination" && "$permission_mode" == "preserve-live" ]]; then',
+            "    return",
+            "  fi",
+            '  if (( dry_run )); then',
+            '    printf "DRY-RUN install directory %s (mode %s)\\n" "$destination" "$mode"',
+            "    return",
+            "  fi",
+            '  install -d -m "$mode" -- "$destination"',
+            "}",
+            "",
             "install_root() {",
             "  local mode=$1",
             "  local source=$2",
@@ -89,6 +125,18 @@ def generate_install_script(
             '    backup="${backup_root}/root/${target}"',
             "  fi",
             '  install_file "$mode" "$source" "/${target}" "$backup"',
+            "}",
+            "",
+            "chmod_root() {",
+            "  local mode=$1",
+            "  local target=$2",
+            '  chmod_file "$mode" "/${target}"',
+            "}",
+            "",
+            "install_directory_root() {",
+            "  local mode=$1",
+            "  local target=$2",
+            '  install_directory "$mode" "/${target}"',
             "}",
             "",
             "install_user() {",
@@ -102,19 +150,43 @@ def generate_install_script(
             '  install_file "$mode" "$source" "${HOME}/${target}" "$backup"',
             "}",
             "",
+            "chmod_user() {",
+            "  local mode=$1",
+            "  local target=$2",
+            '  chmod_file "$mode" "${HOME}/${target}"',
+            "}",
+            "",
+            "install_directory_user() {",
+            "  local mode=$1",
+            "  local target=$2",
+            '  install_directory "$mode" "${HOME}/${target}"',
+            "}",
+            "",
         ]
     )
 
+    for result in directory_results:
+        if result.status not in {InstallStatus.WOULD_CREATE, InstallStatus.WOULD_CHMOD}:
+            continue
+        command = install_command_for_managed_path(result.tracked.managed_path).replace(
+            "install_",
+            "install_directory_",
+        )
+        target = quote_script_arg(install_target_for_managed_path(result.tracked.managed_path))
+        mode = result.tracked.install_mode
+        lines.append(f"{command} {quote_script_arg(f'{mode:04o}')} {target}")
+
     for result in results:
+        command = install_command_for_managed_path(result.tracked.managed_path)
+        target = quote_script_arg(install_target_for_managed_path(result.tracked.managed_path))
+        mode = install_mode_for_file(result.tracked)
+        if result.status is InstallStatus.WOULD_CHMOD:
+            chmod_command = command.replace("install_", "chmod_")
+            lines.append(f"{chmod_command} {quote_script_arg(f'{mode:04o}')} {target}")
+            continue
         if result.status not in {InstallStatus.WOULD_CREATE, InstallStatus.WOULD_UPDATE}:
             continue
         source = quote_script_arg(result.tracked.repo_path.as_posix())
-        command = install_command_for_managed_path(result.tracked.managed_path)
-        target = quote_script_arg(install_target_for_managed_path(result.tracked.managed_path))
-        mode = result.tracked.install_mode
-        if mode is None:
-            mode = 0o755 if result.tracked.git_mode == "100755" else 0o644
-
         lines.append(f"{command} {quote_script_arg(f'{mode:04o}')} {source} {target}")
 
     return "\n".join(lines)
